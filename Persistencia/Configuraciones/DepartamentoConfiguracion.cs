@@ -3,7 +3,7 @@ using Entidades;
 
 namespace Persistencia.Configuraciones
 {
-    internal class DepartamentoConfiguracion : EntityTypeConfiguration<Departamento>
+    public class DepartamentoConfiguracion : EntityTypeConfiguration<Departamento>
     {
         public DepartamentoConfiguracion()
         {

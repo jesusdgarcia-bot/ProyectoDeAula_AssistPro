@@ -8,32 +8,11 @@ using Logica;
 
 namespace Persistencia
 {
-    public sealed class ConsultaAsistencia : IConsultaAsistencia, IConsultaTurnos
+    public sealed class ConsultaAsistencia : IConsultaAsistencia
     {
         public Task<List<RegistroAsistencia>> ConsultarAsync(int idEmpleado, DateTime desde, DateTime hasta)
         {
             return ConsultarRegistrosAsync(desde, hasta, idEmpleado);
-        }
-
-        public async Task<List<TurnoProgramado>> ConsultarTurnosAsync(int idEmpleado, DateTime desde, DateTime hasta)
-        {
-            if (idEmpleado <= 0) throw new ArgumentOutOfRangeException(nameof(idEmpleado));
-            if (desde >= hasta) throw new ArgumentException("El intervalo de turnos es inválido.");
-
-            DateTime diaAnterior = desde.Date == DateTime.MinValue ? desde.Date : desde.Date.AddDays(-1);
-            DateTime ultimoDia = hasta == hasta.Date ? hasta.Date.AddDays(-1) : hasta.Date;
-            using (var contexto = new AssistProContext())
-            {
-                var consulta = contexto.EmpleadosHorarios.AsNoTracking().Include(a => a.Horario)
-                    .Where(a => a.IdEmpleado == idEmpleado && (a.FechaFin == null || a.FechaFin >= diaAnterior));
-                if (ultimoDia < DateTime.MaxValue.Date)
-                {
-                    DateTime finExclusivo = ultimoDia.AddDays(1);
-                    consulta = consulta.Where(a => a.FechaInicio < finExclusivo);
-                }
-                var asignaciones = await consulta.ToListAsync().ConfigureAwait(false);
-                return PlanificacionTurnos.EnIntervalo(asignaciones, desde, hasta);
-            }
         }
 
         internal static async Task<List<RegistroAsistencia>> ConsultarRegistrosAsync(DateTime desde, DateTime hasta,

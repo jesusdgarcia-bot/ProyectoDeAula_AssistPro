@@ -3,7 +3,7 @@ using Entidades;
 
 namespace Persistencia.Configuraciones
 {
-    internal class HorarioConfiguracion : EntityTypeConfiguration<Horario>
+    public class HorarioConfiguracion : EntityTypeConfiguration<Horario>
     {
         public HorarioConfiguracion()
         {

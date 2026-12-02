@@ -6,7 +6,7 @@ using Logica;
 
 namespace WindowsForms_Presentacion
 {
-    internal sealed class CampoRegistro
+    public sealed class CampoRegistro
     {
         private readonly bool requerido;
         private readonly bool secreto;
@@ -183,7 +183,7 @@ namespace WindowsForms_Presentacion
         }
     }
 
-    internal sealed class EditorRegistro : Form
+    public sealed class EditorRegistro : Form
     {
         private readonly Label error = new Label
         {

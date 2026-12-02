@@ -21,7 +21,7 @@ namespace WindowsForms_Presentacion
         SelectorTema
     }
 
-    internal sealed class PaletaTema
+    public sealed class PaletaTema
     {
         internal Color Fondo { get; set; }
         internal Color Lateral { get; set; }
@@ -50,7 +50,7 @@ namespace WindowsForms_Presentacion
         internal Color AcentoNaranja { get; set; }
     }
 
-    internal static class TemaAplicacion
+    public static class TemaAplicacion
     {
         private static readonly PaletaTema Oscuro = new PaletaTema
         {

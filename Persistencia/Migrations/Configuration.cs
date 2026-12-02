@@ -2,7 +2,7 @@ using System.Data.Entity.Migrations;
 
 namespace Persistencia.Migrations
 {
-    internal sealed class Configuration : DbMigrationsConfiguration<AssistProContext>
+    public sealed class Configuration : DbMigrationsConfiguration<AssistProContext>
     {
         public Configuration()
         {

@@ -3,7 +3,7 @@ using System.Threading.Tasks;
 using Entidades;
 using Logica;
 
-internal static class PruebasMarcacionConClave
+public static class PruebasMarcacionConClave
 {
     public static async Task Comprobar()
     {
@@ -47,7 +47,7 @@ internal static class PruebasMarcacionConClave
         throw new InvalidOperationException("La marcación debía rechazar la solicitud.");
     }
 
-    private sealed class Repositorio : IRepositorioUsuarios, IRepositorioMarcacionConClave
+    private sealed class Repositorio : IRepositorioUsuarios, IRepositorioMarcacion
     {
         private readonly Usuario cuenta;
 
@@ -60,7 +60,8 @@ internal static class PruebasMarcacionConClave
             return Task.FromResult(nombreUsuario == cuenta.NombreUsuario ? cuenta : null);
         }
 
-        public Task<RegistroAsistencia> GuardarMarcacionConClaveAsync(SesionUsuario identidad, int idDispositivo, string tipoMarcacion)
+        public Task<RegistroAsistencia> GuardarAsync(SesionUsuario identidad, int idDispositivo,
+            string tipoMarcacion, string metodoVerificacion)
         {
             Escrituras++;
             return Task.FromResult(new RegistroAsistencia
@@ -68,7 +69,7 @@ internal static class PruebasMarcacionConClave
                 IdEmpleado = identidad.IdEmpleado,
                 IdDispositivo = idDispositivo,
                 TipoMarcacion = tipoMarcacion,
-                MetodoVerificacion = "Clave"
+                MetodoVerificacion = metodoVerificacion
             });
         }
     }

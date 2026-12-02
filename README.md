@@ -24,7 +24,7 @@ Inicia sesión con una cuenta activa y elige el perfil correspondiente. En **Mi 
 4. En **Mi asistencia**, pulsa **Marcar entrada** o **Marcar salida** y confirma con la contraseña de la cuenta abierta. Puedes conservar puesto tu equipo de protección. Oracle usa la hora de Colombia y guarda cada marcación en su fecha real. Si una guardia cruza medianoche, la entrada y la salida pueden aparecer en fechas distintas. Se pueden registrar guardias extraordinarias aunque no haya un turno programado.
 5. En **Marcaciones**, filtra por personal, sede del terminal y unidad o servicio actual del personal. El **Dashboard** agrupa las marcaciones diarias por fecha calendario. Si alguien no pudo marcar, indica al administrador la fecha, la hora y el terminal para que use **Marcación manual** o corrija el registro cuando haya conexión. Las novedades son laborales y se describen sin incluir información de pacientes.
 
-## Piloto académico de verificación facial
+## Piloto opcional de verificación facial
 
 La instalación hospitalaria se entrega con la cámara deshabilitada. Antes de habilitarla, revisa la autorización y el manejo de las plantillas con el responsable de protección de datos. La marcación con contraseña está disponible también en el piloto. [Orientación de la SIC sobre datos biométricos](https://sedeelectronica.sic.gov.co/sites/default/files/normatividad/Concepto_14-118247.pdf)
 
@@ -48,7 +48,37 @@ El reconocimiento usa una similitud de coseno mínima de `0.45` y exige un marge
 
 `Pruebas` es un ejecutable de .NET Framework 4.8 que se puede ejecutar sin cámara ni Oracle. Compílalo en Visual Studio y ejecuta `Pruebas/bin/Debug/Pruebas.exe`. Cubre turnos nocturnos, marcación con contraseña, permisos y reconocimiento facial. Devuelve código 1 ante un fallo.
 
-`Scripts/Datos_Demo_Consultas.sql` carga un lote sintético de Urgencias con una guardia nocturna y marcaciones en dos días. Úsalo en una base de pruebas.
+`Scripts/Datos_Demo_Consultas.sql` carga un lote sintético de Urgencias con una guardia nocturna y marcaciones en dos días. Úsalo en una base de pruebas. Confirma o revierte el lote antes de ejecutar `Scripts/Fn_Contar_Asistencias.sql`, ya que Oracle confirma la transacción al crear la función.
+
+## Guía para la sustentación
+
+Con una cuenta de empleado puedes demostrar el acceso, la entrada y la salida con contraseña, el historial de marcaciones y el turno asignado.
+
+### Cómo seguir una marcación con contraseña
+
+1. [`Program.cs`](WindowsForms_Presentacion/Program.cs) conecta las pantallas con los servicios y los repositorios. Primero abre `FrmAcceso` y, al iniciar sesión, decide qué ventana corresponde al rol.
+2. En [`FrmPrincipal.cs`](WindowsForms_Presentacion/FrmPrincipal.cs), el botón **Marcar entrada** llama a `MarcarAsync`. El formulario obtiene la contraseña y muestra el resultado.
+3. [`ServicioMarcacionConClave.cs`](Logica/ServicioMarcacionConClave.cs) valida la solicitud, autentica las credenciales y comprueba con `SesionUsuario.EsLaMismaCuenta` que se verificó la cuenta abierta.
+4. [`RepositorioMarcacion.cs`](Persistencia/RepositorioMarcacion.cs) guarda el registro dentro de una transacción. Oracle aporta la hora y el repositorio reutiliza una marcación reciente si detecta un reintento del mismo tipo en el mismo terminal.
+
+### Ejemplos de SOLID y GRASP en el código
+
+| Principio | Dónde se ve |
+| --- | --- |
+| **S** · Responsabilidad única | `DiasDelTurno` interpreta qué días se trabaja. `PlanificacionTurnos` usa esos días y las asignaciones para calcular cuándo empieza y termina cada guardia. |
+| **O** · Abierto/cerrado | Se puede agregar otra implementación de `IRepositorioMarcacion` y conectarla en `Program` sin modificar los servicios que registran asistencia. |
+| **L** · Sustitución de Liskov | El servicio espera que cualquier `IRepositorioMarcacion` devuelva la marcación que quedó registrada para el empleado y el terminal. La implementación puede devolver un registro previo cuando detecta un reintento. |
+| **I** · Segregación de interfaces | `PanelDashboard` recibe `IConsultaDashboard`. `FrmPrincipal` recibe contratos separados para historial y turnos. |
+| **D** · Inversión de dependencias | `IRepositorioMarcacion` se declara en `Logica`. `Persistencia` aporta la implementación con Oracle y `Program` la inyecta por constructor. |
+| **GRASP** · Controlador | `ServicioMarcacionConClave` coordina el caso de uso, desde validar la solicitud hasta pedir que se guarde el registro. |
+| **GRASP** · Experto en información | `SesionUsuario` conoce los identificadores necesarios para comparar dos cuentas. `PlanificacionTurnos` usa las asignaciones y los horarios para calcular qué guardias caen en un intervalo. |
+| **GRASP** · Alta cohesión y bajo acoplamiento | `GraficoDashboard` dibuja el gráfico. `PanelDashboard` coordina la consulta y prepara lo que se muestra. Cada uno se puede modificar sin tocar el otro si su contrato se mantiene. |
+
+### Cambios cortos para practicar en vivo
+
+- **Cambiar el texto del botón de entrada.** Edita `entrada` en `FrmPrincipal.cs`. El texto visible y el valor `"Entrada"` que se guarda se definen por separado.
+- **Cambiar el tiempo que cubre un reintento.** Modifica `VentanaDeReintento` en `RepositorioMarcacion.cs`. Busca `BuscarUltimaMarcacionRecienteAsync` para explicar cómo se aplica el intervalo incluso al pasar medianoche.
+- **Explicar una guardia de 19:00 a 07:00.** Sigue `ConsultarTurnosAsync` en `ServicioConsultaTurnos.cs` y `EnIntervalo` en `PlanificacionTurnos.cs`. El caso de la guardia que empezó el día anterior está en `PruebasTurnos.cs` y se puede ejecutar sin Oracle.
 
 ## Base de datos (Entity Framework 6 Code-First + Migraciones)
 

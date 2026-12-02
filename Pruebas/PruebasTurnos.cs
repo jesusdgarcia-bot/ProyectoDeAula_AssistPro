@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Entidades;
@@ -6,9 +7,9 @@ using Logica;
 
 namespace Pruebas
 {
-    internal static class PruebasTurnos
+    public static class PruebasTurnos
     {
-        internal static Task Comprobar()
+        internal static async Task Comprobar()
         {
             var viernes = new DateTime(2026, 11, 20);
             var sabado = viernes.AddDays(1);
@@ -49,7 +50,18 @@ namespace Pruebas
                 .Select(t => t.Inicio.DayOfWeek).SequenceEqual(new[] { DayOfWeek.Saturday, DayOfWeek.Sunday }),
                 "Los espacios repetidos no deben perder los turnos de fin de semana.");
 
-            return Task.CompletedTask;
+            await ComprobarConsultaDeGuardia(guardia, viernes, sabado);
+        }
+
+        private static async Task ComprobarConsultaDeGuardia(EmpleadoHorario guardia, DateTime viernes, DateTime sabado)
+        {
+            var consulta = new ConsultaAsignacionesFalsa(guardia);
+            IConsultaTurnos servicio = new ServicioConsultaTurnos(consulta);
+            var turnos = await servicio.ConsultarTurnosAsync(12, sabado, sabado.AddDays(1));
+
+            Verificar(consulta.IdEmpleado == 12 && consulta.PrimerDia == viernes && consulta.UltimoDia == sabado,
+                "La consulta debe incluir las asignaciones del día anterior y excluir las del día siguiente.");
+            Verificar(turnos.Single().Inicio == viernes.AddHours(19), "El servicio debe mostrar la guardia iniciada la víspera.");
         }
 
         private static EmpleadoHorario Asignar(string nombre, int entrada, int salida, string dias, DateTime desde, DateTime? hasta)
@@ -71,6 +83,28 @@ namespace Pruebas
         private static void Verificar(bool cumple, string mensaje)
         {
             if (!cumple) throw new InvalidOperationException(mensaje);
+        }
+
+        private sealed class ConsultaAsignacionesFalsa : IConsultaAsignacionesTurno
+        {
+            private readonly EmpleadoHorario asignacion;
+
+            public ConsultaAsignacionesFalsa(EmpleadoHorario asignacion)
+            {
+                this.asignacion = asignacion;
+            }
+
+            public int IdEmpleado { get; private set; }
+            public DateTime PrimerDia { get; private set; }
+            public DateTime UltimoDia { get; private set; }
+
+            public Task<List<EmpleadoHorario>> ConsultarAsignacionesAsync(int idEmpleado, DateTime primerDia, DateTime ultimoDia)
+            {
+                IdEmpleado = idEmpleado;
+                PrimerDia = primerDia;
+                UltimoDia = ultimoDia;
+                return Task.FromResult(new List<EmpleadoHorario> { asignacion });
+            }
         }
     }
 }

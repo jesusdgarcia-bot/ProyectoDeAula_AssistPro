@@ -14,34 +14,6 @@ namespace Logica
         bool Verificar(string clave, string hash);
     }
 
-    public sealed class SesionUsuario
-    {
-        public int IdUsuario { get; private set; }
-        public int IdEmpleado { get; private set; }
-        public int IdRol { get; private set; }
-        public string NombreUsuario { get; }
-        public string Nombre { get; private set; }
-        public string Rol { get; private set; }
-        public bool EsAdministrador => EsRolAdministrador(Rol);
-
-        public static bool EsRolAdministrador(string rol)
-        {
-            var nombre = rol?.Trim();
-            return string.Equals(nombre, "Administrador", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(nombre, "Admin", StringComparison.OrdinalIgnoreCase);
-        }
-
-        public SesionUsuario(Usuario usuario)
-        {
-            IdUsuario = usuario.IdUsuario;
-            IdEmpleado = usuario.IdEmpleado;
-            IdRol = usuario.IdRol;
-            NombreUsuario = usuario.NombreUsuario;
-            Nombre = usuario.Empleado.Nombres + " " + usuario.Empleado.Apellidos;
-            Rol = usuario.Rol.NombreRol;
-        }
-    }
-
     public sealed class ServicioAutenticacion
     {
         private readonly IRepositorioUsuarios repositorio;

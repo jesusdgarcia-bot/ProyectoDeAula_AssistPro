@@ -11,7 +11,7 @@ using Logica;
 
 namespace WindowsForms_Presentacion
 {
-    internal sealed partial class FrmAdministrador : Form
+    public sealed partial class FrmAdministrador : Form
     {
         private const string ModuloDashboard = "Dashboard";
         private const string ModuloPersonal = "Personal";
@@ -27,13 +27,9 @@ namespace WindowsForms_Presentacion
         private const string ModuloCuentas = "Cuentas de acceso";
         private const string ModuloRoles = "Roles de acceso";
         private const string ModuloBiometria = "Biometría";
-        private const string ModuloVisitantes = "Visitantes";
         private static Color Fondo => TemaAplicacion.Actual.Fondo;
         private static Color FondoLateral => TemaAplicacion.Actual.Lateral;
         private static Color TextoSecundario => TemaAplicacion.Actual.TextoSecundario;
-        private static Color FondoTabla => TemaAplicacion.Actual.Superficie;
-        private static Color EncabezadoTabla => TemaAplicacion.Actual.EncabezadoTabla;
-        private static Color SeleccionTabla => TemaAplicacion.Actual.SeleccionTabla;
         private readonly ListBox modulos = new ListBox();
         private Vista VistaActual => modulos.SelectedItem as Vista;
         private readonly DataGridView tabla = new DataGridView();
@@ -50,22 +46,12 @@ namespace WindowsForms_Presentacion
         };
         private readonly AccesoButton filtrarAsistencia = new AccesoButton
         {
-            Text = "Filtrar asistencia", BackColor = SeleccionTabla, Size = new Size(154, 34), Plano = true
+            Text = "Filtrar asistencia", BackColor = TemaAplicacion.Actual.SeleccionTabla, Size = new Size(154, 34), Plano = true
         };
         private readonly AccesoButton asistenciaFacial = new AccesoButton
         {
             Text = "Asistencia facial", AccessibleName = "Registrar asistencia con reconocimiento facial",
             Principal = true, Size = new Size(154, 34), Plano = true, Visible = false
-        };
-        private readonly AccesoButton reenviarQr = new AccesoButton
-        {
-            Text = "Reenviar QR", AccessibleName = "Reenviar código QR del visitante",
-            Size = new Size(112, 34), Plano = true, Visible = false
-        };
-        private readonly AccesoButton correoVisitantes = new AccesoButton
-        {
-            Text = "Configurar correo", AccessibleName = "Configurar envío de invitaciones",
-            Size = new Size(142, 34), Plano = true, Visible = false
         };
         private readonly AccesoButton editar = new AccesoButton
         {
@@ -97,20 +83,28 @@ namespace WindowsForms_Presentacion
         private int? idUnidadFiltrada;
         private readonly SesionUsuario sesion;
         private readonly IConsultaAdministracion consulta;
-        private readonly bool reconocimientoHabilitado;
-        private readonly string estadoActivo = System.Configuration.ConfigurationManager.AppSettings["EstadoActivo"] ?? "A";
+        private readonly PanelDashboard dashboard;
+        private readonly ServicioReconocimientoFacial reconocimiento;
+        private bool ReconocimientoHabilitado => reconocimiento != null;
+        private readonly string estadoActivo;
         private readonly Label titulo = new Label();
         private readonly Label estado = new Label();
         private bool cargando;
 
-        internal FrmAdministrador(SesionUsuario sesion, IConsultaAdministracion consulta, bool reconocimientoHabilitado = false)
+        internal FrmAdministrador(SesionUsuario sesion, IConsultaAdministracion consulta, IConsultaDashboard consultaDashboard,
+            string estadoActivo, ServicioReconocimientoFacial reconocimiento = null)
         {
             if (sesion == null) throw new ArgumentNullException(nameof(sesion));
             if (!sesion.EsAdministrador) throw new UnauthorizedAccessException();
             if (consulta == null) throw new ArgumentNullException(nameof(consulta));
             this.sesion = sesion;
             this.consulta = consulta;
-            this.reconocimientoHabilitado = reconocimientoHabilitado;
+            this.estadoActivo = estadoActivo;
+            this.reconocimiento = reconocimiento;
+
+            dashboard = new PanelDashboard(consultaDashboard, sesion);
+            dashboard.EstadoCambiado += mensaje => estado.Text = mensaje;
+            dashboard.CargaCambiada += CambiarCarga;
 
             Text = "AssistPRO | Gestión de Talento Humano · San Martín";
             StartPosition = FormStartPosition.CenterScreen;
@@ -124,7 +118,7 @@ namespace WindowsForms_Presentacion
             Font = new Font("Segoe UI", 10.5F);
 
             ConstruirInterfaz(sesion);
-            ConfigurarDashboard();
+            modulos.Items.Add(new Vista { Nombre = ModuloDashboard, EsDashboard = true });
             ConfigurarOperaciones();
             primerCatalogo = modulos.Items.Count;
             ConfigurarCatalogos();
@@ -157,8 +151,6 @@ namespace WindowsForms_Presentacion
             };
             filtrarAsistencia.Click += async (origen, evento) => await FiltrarAsistenciaAsync();
             asistenciaFacial.Click += async (origen, evento) => await TomarAsistenciaFacialAsync();
-            reenviarQr.Click += async (origen, evento) => await ReenviarQrVisitanteAsync();
-            correoVisitantes.Click += (origen, evento) => AbrirConfiguracionCorreoVisitantes();
             Shown += (origen, evento) =>
             {
                 AjustarAlturaModulos();
@@ -327,9 +319,9 @@ namespace WindowsForms_Presentacion
             filtros.WrapContents = false;
             filtros.Margin = Padding.Empty;
             DateTime hoy = PlanificacionTurnos.AhoraColombia.Date;
-            AgregarFecha(filtros, "Desde", desde, hoy.AddDays(-30));
-            AgregarFecha(filtros, "Hasta", hasta, hoy);
-            herramientas.Controls.Add(CrearFiltrosDashboard());
+            ControlesAdministrador.AgregarFecha(filtros, "Desde", desde, hoy.AddDays(-30));
+            ControlesAdministrador.AgregarFecha(filtros, "Hasta", hasta, hoy);
+            herramientas.Controls.Add(dashboard.Filtros);
             herramientas.Controls.Add(filtros);
             herramientas.Controls.Add(filtrarAsistencia);
 
@@ -337,13 +329,11 @@ namespace WindowsForms_Presentacion
             agregar.Margin = editar.Margin = eliminar.Margin = new Padding(0, 0, 6, 0);
             actualizar.Margin = Padding.Empty;
             foreach (var boton in new[] { agregar, editar, eliminar, actualizar, filtrarAsistencia, asistenciaFacial,
-                reenviarQr, correoVisitantes, buscar, limpiarBusqueda })
+                buscar, limpiarBusqueda })
                 boton.Font = new Font(Font.FontFamily, 10F);
             TemaAplicacion.DefinirRol(eliminar, RolTema.Error);
             acciones.Controls.Add(agregar);
             acciones.Controls.Add(asistenciaFacial);
-            acciones.Controls.Add(reenviarQr);
-            acciones.Controls.Add(correoVisitantes);
             acciones.Controls.Add(editar);
             acciones.Controls.Add(eliminar);
             acciones.Controls.Add(actualizar);
@@ -369,11 +359,11 @@ namespace WindowsForms_Presentacion
             panel.Controls.Add(herramientas, 0, 1);
 
             tabla.AccessibleName = "Registros del módulo";
-            ConfigurarTabla(tabla);
+            ControlesAdministrador.ConfigurarTabla(tabla);
             tabla.SortCompare += CompararFechas;
             var contenido = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty };
             contenido.Controls.Add(tabla);
-            contenido.Controls.Add(CrearContenidoDashboard());
+            contenido.Controls.Add(dashboard.Contenido);
             panel.Controls.Add(contenido, 0, 2);
 
             estado.AutoSize = true;
@@ -401,11 +391,11 @@ namespace WindowsForms_Presentacion
                     .Sum(control => control.Width + control.Margin.Horizontal);
                 int alto = actualizar.Height;
 
-                if (filtrosDashboard.Visible)
+                if (dashboard.Filtros.Visible)
                 {
-                    filtrosDashboard.Location = Point.Empty;
-                    bool caben = ancho >= filtrosDashboard.Width + separacion + anchoAcciones;
-                    int y = caben ? filtrosDashboard.Height - alto : filtrosDashboard.Height + separacion;
+                    dashboard.Filtros.Location = Point.Empty;
+                    bool caben = ancho >= dashboard.Filtros.Width + separacion + anchoAcciones;
+                    int y = caben ? dashboard.Filtros.Height - alto : dashboard.Filtros.Height + separacion;
                     acciones.SetBounds(caben ? ancho - anchoAcciones : 0, y, anchoAcciones, alto);
                     filaHerramientas.Height = y + alto + separacion;
                     return;
@@ -449,57 +439,6 @@ namespace WindowsForms_Presentacion
             {
                 ajustandoHerramientas = false;
             }
-        }
-
-        private static void ConfigurarTabla(DataGridView tabla)
-        {
-            tabla.Dock = DockStyle.Fill;
-            tabla.BackgroundColor = FondoTabla;
-            tabla.BorderStyle = BorderStyle.None;
-            tabla.CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal;
-            tabla.GridColor = TemaAplicacion.Actual.LineaTabla;
-            tabla.ReadOnly = true;
-            tabla.AllowUserToAddRows = false;
-            tabla.AllowUserToDeleteRows = false;
-            tabla.AllowUserToResizeRows = false;
-            tabla.RowHeadersVisible = false;
-            tabla.MultiSelect = false;
-            tabla.AllowUserToResizeColumns = true;
-            tabla.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
-            tabla.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
-            tabla.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize;
-            tabla.EnableHeadersVisualStyles = false;
-            tabla.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None;
-            tabla.ColumnHeadersDefaultCellStyle.BackColor = EncabezadoTabla;
-            tabla.ColumnHeadersDefaultCellStyle.ForeColor = TemaAplicacion.Actual.Texto;
-            tabla.ColumnHeadersDefaultCellStyle.SelectionBackColor = EncabezadoTabla;
-            tabla.ColumnHeadersDefaultCellStyle.SelectionForeColor = TemaAplicacion.Actual.Texto;
-            tabla.ColumnHeadersDefaultCellStyle.Padding = new Padding(10, 6, 10, 6);
-            tabla.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI", 10F, FontStyle.Bold);
-            tabla.DefaultCellStyle.BackColor = FondoTabla;
-            tabla.DefaultCellStyle.ForeColor = TemaAplicacion.Actual.TextoTabla;
-            tabla.DefaultCellStyle.Padding = new Padding(8, 0, 5, 0);
-            tabla.DefaultCellStyle.WrapMode = DataGridViewTriState.False;
-            tabla.DefaultCellStyle.SelectionBackColor = SeleccionTabla;
-            tabla.DefaultCellStyle.SelectionForeColor = TemaAplicacion.Actual.TextoSeleccionTabla;
-            tabla.AlternatingRowsDefaultCellStyle.BackColor = TemaAplicacion.Actual.AlternanciaTabla;
-            tabla.RowTemplate.Height = 35;
-        }
-
-        private static void AgregarFecha(FlowLayoutPanel filtros, string nombre, DateTimePicker selector, DateTime fecha)
-        {
-            var campo = new Panel { Size = new Size(128, 49), Margin = new Padding(0, 0, 8, 0) };
-            var etiqueta = new Label { Text = nombre, AutoSize = true, ForeColor = TextoSecundario, Font = new Font("Segoe UI", 9F) };
-            TemaAplicacion.DefinirRol(etiqueta, RolTema.TextoSecundario);
-            campo.Controls.Add(etiqueta);
-            selector.AccessibleName = nombre;
-            selector.Location = new Point(0, 20);
-            selector.Width = 128;
-            selector.Format = DateTimePickerFormat.Short;
-            selector.MaxDate = new DateTime(9998, 12, 30);
-            selector.Value = fecha;
-            campo.Controls.Add(selector);
-            filtros.Controls.Add(campo);
         }
 
         private static void CompararFechas(object origen, DataGridViewSortCompareEventArgs evento)
@@ -546,8 +485,7 @@ namespace WindowsForms_Presentacion
             cargando = enCurso;
             if (IsDisposed || Disposing) return;
             modulos.Enabled = actualizar.Enabled = filtros.Enabled = agregar.Enabled = filtrarAsistencia.Enabled = asistenciaFacial.Enabled = !enCurso;
-            correoVisitantes.Enabled = !enCurso;
-            filtrosDashboard.Enabled = contenidoDashboard.Enabled = !enCurso;
+            dashboard.Filtros.Enabled = dashboard.Contenido.Enabled = !enCurso;
             busqueda.Enabled = !enCurso;
             ActualizarAccionesSeleccion();
         }
@@ -559,16 +497,13 @@ namespace WindowsForms_Presentacion
             bool seleccionado = !cargando && tabla.SelectedRows.Count == 1;
             editar.Enabled = seleccionado && vista?.EditarAsync != null;
             eliminar.Enabled = seleccionado && vista?.EliminarAsync != null;
-            bool esVisitantes = vista?.Nombre == ModuloVisitantes;
-            reenviarQr.Enabled = esVisitantes && seleccionado && tabla.SelectedRows[0].Tag is VisitanteLocal;
         }
 
         private async Task AgregarRegistroAsync()
         {
             var vista = VistaActual;
             if (cargando || vista?.AgregarAsync == null) return;
-            string mensaje = vista.Nombre == ModuloVisitantes ? null : "Registro guardado.";
-            await EjecutarCambioAsync(vista.AgregarAsync, mensaje);
+            await EjecutarCambioAsync(vista.AgregarAsync, "Registro guardado.");
         }
 
         private async Task EditarSeleccionadoAsync()
@@ -604,7 +539,7 @@ namespace WindowsForms_Presentacion
 
             if (IsDisposed || Disposing) return;
             if (guardado && AfectaSesion(registro)) CerrarSesionModificada();
-            else if (guardado) await CargarVistaAsync(mensaje ?? estado.Text);
+            else if (guardado) await CargarVistaAsync(mensaje);
             else estado.Text = estadoAnterior;
         }
 
@@ -673,61 +608,22 @@ namespace WindowsForms_Presentacion
             var vista = VistaActual;
             if (cargando || vista == null) return;
 
-            titulo.Text = vista.Nombre;
-            filtros.Visible = vista.UsaFechas;
-            filtrosDashboard.Visible = vista.EsDashboard;
-            contenidoDashboard.Visible = vista.EsDashboard;
-            tabla.Visible = !vista.EsDashboard;
-            filtrarAsistencia.Visible = vista.UsaFechas;
-            asistenciaFacial.Visible = reconocimientoHabilitado && vista.Nombre == ModuloMarcaciones;
-            asistenciaFacial.Width = (int)(154 * DeviceDpi / 96F);
-            correoVisitantes.Visible = reenviarQr.Visible = vista.Nombre == ModuloVisitantes;
-            int totalFiltros = (idEmpleadoFiltrado.HasValue ? 1 : 0) + (idSedeFiltrada.HasValue ? 1 : 0)
-                + (idUnidadFiltrada.HasValue ? 1 : 0);
-            filtrarAsistencia.Text = totalFiltros == 0 ? "Filtrar asistencia" : $"Filtros activos ({totalFiltros})";
-            agregar.Visible = vista.AgregarAsync != null;
-            editar.Visible = vista.EditarAsync != null;
-            eliminar.Visible = vista.EliminarAsync != null;
-            busqueda.Visible = !vista.EsDashboard;
-            agregar.Text = vista.TextoAgregar;
-            agregar.Width = Math.Max((int)(96 * DeviceDpi / 96F),
-                TextRenderer.MeasureText(agregar.Text, agregar.Font).Width + (int)(28 * DeviceDpi / 96F));
-            AjustarHerramientas();
+            MostrarAccionesDeVista(vista);
             if (vista.EsDashboard)
             {
-                await CargarDashboardAsync();
+                try
+                {
+                    await dashboard.CargarAsync();
+                }
+                catch (UnauthorizedAccessException error)
+                {
+                    if (!IsDisposed && !Disposing) InformarErrorOperacion(error);
+                }
                 return;
             }
 
             textoBuscado = buscarTexto.Text.Trim();
-            tabla.Columns.Clear();
-            foreach (string columna in vista.Columnas)
-            {
-                int indice = tabla.Columns.Add(columna, columna);
-                var columnaTabla = tabla.Columns[indice];
-                int anchoEncabezado = TextRenderer.MeasureText(columna, tabla.ColumnHeadersDefaultCellStyle.Font).Width
-                    + tabla.ColumnHeadersDefaultCellStyle.Padding.Horizontal + (int)(18 * DeviceDpi / 96F);
-                columnaTabla.MinimumWidth = Math.Max((int)(64 * DeviceDpi / 96F), anchoEncabezado);
-                if (columna == "ID")
-                {
-                    columnaTabla.AutoSizeMode = DataGridViewAutoSizeColumnMode.DisplayedCells;
-                    columnaTabla.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
-                }
-                else if (columna == "Fecha" || columna == "Desde" || columna == "Hasta" || columna == "Fecha de registro")
-                {
-                    bool incluyeHora = columna == "Fecha de registro" && vista.Nombre == ModuloVisitantes;
-                    columnaTabla.DefaultCellStyle.Format = incluyeHora ? "dd/MM/yyyy HH:mm" : "dd/MM/yyyy";
-                    columnaTabla.MinimumWidth = Math.Max(columnaTabla.MinimumWidth,
-                        TextRenderer.MeasureText(incluyeHora ? "00/00/0000 00:00" : "00/00/0000", tabla.Font).Width
-                            + tabla.DefaultCellStyle.Padding.Horizontal);
-                }
-                else if (columna == "Hora")
-                    columnaTabla.MinimumWidth = Math.Max(columnaTabla.MinimumWidth,
-                        TextRenderer.MeasureText("00:00:00", tabla.Font).Width + tabla.DefaultCellStyle.Padding.Horizontal);
-                else if (columna == "Personal" || columna == "Empleado" || columna == "Nombre" || columna == "Terminal"
-                    || columna == "Motivo" || columna == "Descripción")
-                    columnaTabla.FillWeight = 160;
-            }
+            PrepararColumnas(vista);
             if (vista.UsaFechas && desde.Value.Date > hasta.Value.Date)
             {
                 const string aviso = "La fecha inicial debe ser anterior o igual a la fecha final.";
@@ -745,13 +641,7 @@ namespace WindowsForms_Presentacion
                 if (!vista.UsaFechas && textoBuscado.Length > 0)
                     filas = filas.Where(fila => fila.Valores.Any(valor => valor != null &&
                         valor.ToString().IndexOf(textoBuscado, StringComparison.CurrentCultureIgnoreCase) >= 0)).ToArray();
-                foreach (var fila in filas)
-                {
-                    int indice = tabla.Rows.Add(fila.Valores);
-                    tabla.Rows[indice].Tag = fila.Registro;
-                }
-                tabla.ClearSelection();
-                tabla.CurrentCell = null;
+                MostrarFilas(filas);
                 string resumen = filas.Length == 0 ? "No hay registros para mostrar."
                     : filas.Length == 1 ? "1 registro" : $"{filas.Length:N0} registros";
                 if (textoBuscado.Length > 0) resumen += " Búsqueda «" + textoBuscado + "».";
@@ -772,6 +662,70 @@ namespace WindowsForms_Presentacion
             {
                 CambiarCarga(false);
             }
+        }
+
+        private void MostrarAccionesDeVista(Vista vista)
+        {
+            titulo.Text = vista.Nombre;
+            filtros.Visible = vista.UsaFechas;
+            dashboard.Filtros.Visible = vista.EsDashboard;
+            dashboard.Contenido.Visible = vista.EsDashboard;
+            tabla.Visible = !vista.EsDashboard;
+            filtrarAsistencia.Visible = vista.UsaFechas;
+            asistenciaFacial.Visible = ReconocimientoHabilitado && vista.Nombre == ModuloMarcaciones;
+            asistenciaFacial.Width = (int)(154 * DeviceDpi / 96F);
+            int totalFiltros = (idEmpleadoFiltrado.HasValue ? 1 : 0) + (idSedeFiltrada.HasValue ? 1 : 0)
+                + (idUnidadFiltrada.HasValue ? 1 : 0);
+            filtrarAsistencia.Text = totalFiltros == 0 ? "Filtrar asistencia" : $"Filtros activos ({totalFiltros})";
+            agregar.Visible = vista.AgregarAsync != null;
+            editar.Visible = vista.EditarAsync != null;
+            eliminar.Visible = vista.EliminarAsync != null;
+            busqueda.Visible = !vista.EsDashboard;
+            agregar.Text = vista.TextoAgregar;
+            agregar.Width = Math.Max((int)(96 * DeviceDpi / 96F),
+                TextRenderer.MeasureText(agregar.Text, agregar.Font).Width + (int)(28 * DeviceDpi / 96F));
+            AjustarHerramientas();
+        }
+
+        private void PrepararColumnas(Vista vista)
+        {
+            tabla.Columns.Clear();
+            foreach (string columna in vista.Columnas)
+            {
+                int indice = tabla.Columns.Add(columna, columna);
+                var columnaTabla = tabla.Columns[indice];
+                int anchoEncabezado = TextRenderer.MeasureText(columna, tabla.ColumnHeadersDefaultCellStyle.Font).Width
+                    + tabla.ColumnHeadersDefaultCellStyle.Padding.Horizontal + (int)(18 * DeviceDpi / 96F);
+                columnaTabla.MinimumWidth = Math.Max((int)(64 * DeviceDpi / 96F), anchoEncabezado);
+                if (columna == "ID")
+                {
+                    columnaTabla.AutoSizeMode = DataGridViewAutoSizeColumnMode.DisplayedCells;
+                    columnaTabla.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
+                }
+                else if (columna == "Fecha" || columna == "Desde" || columna == "Hasta" || columna == "Fecha de registro")
+                {
+                    columnaTabla.DefaultCellStyle.Format = "dd/MM/yyyy";
+                    columnaTabla.MinimumWidth = Math.Max(columnaTabla.MinimumWidth,
+                        TextRenderer.MeasureText("00/00/0000", tabla.Font).Width + tabla.DefaultCellStyle.Padding.Horizontal);
+                }
+                else if (columna == "Hora")
+                    columnaTabla.MinimumWidth = Math.Max(columnaTabla.MinimumWidth,
+                        TextRenderer.MeasureText("00:00:00", tabla.Font).Width + tabla.DefaultCellStyle.Padding.Horizontal);
+                else if (columna == "Personal" || columna == "Empleado" || columna == "Nombre" || columna == "Terminal"
+                    || columna == "Motivo" || columna == "Descripción")
+                    columnaTabla.FillWeight = 160;
+            }
+        }
+
+        private void MostrarFilas(IEnumerable<FilaVista> filas)
+        {
+            foreach (var fila in filas)
+            {
+                int indice = tabla.Rows.Add(fila.Valores);
+                tabla.Rows[indice].Tag = fila.Registro;
+            }
+            tabla.ClearSelection();
+            tabla.CurrentCell = null;
         }
 
         private static string NombreEmpleado(Empleado empleado)

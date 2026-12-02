@@ -6,12 +6,10 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using Logica;
-using OpenCvSharp;
-using Size = System.Drawing.Size;
 
 namespace WindowsForms_Presentacion
 {
-    internal sealed class FrmCapturaFacial : Form
+    public sealed class FrmCapturaFacial : Form
     {
         private readonly PictureBox video = new PictureBox { Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.Black };
         private readonly Label estado = new Label
@@ -21,16 +19,24 @@ namespace WindowsForms_Presentacion
         private readonly NumericUpDown camara = new NumericUpDown { Minimum = 0, Maximum = 10, Width = 55, AccessibleName = "Número de cámara" };
         private readonly AccesoButton encender = new AccesoButton { Text = "Encender cámara", Size = new Size(140, 38), Plano = true };
         private readonly AccesoButton capturar = new AccesoButton { Enabled = false, Size = new Size(140, 38), Principal = true, Plano = true };
-        private readonly CancellationTokenSource cierre = new CancellationTokenSource();
+        private readonly CapturadorFacial capturador = new CapturadorFacial();
         private readonly string accionCaptura;
-        private CancellationTokenSource captura;
+        private CancellationTokenSource cancelacionCamara;
         private volatile bool solicitarCaptura;
-        private bool enCurso;
         private bool cerrando;
 
         internal CapturaFacial Captura { get; private set; }
 
         internal FrmCapturaFacial(string titulo, bool registrar)
+        {
+            accionCaptura = registrar ? "Registrar rostro" : "Verificar rostro";
+            ConfigurarVentana(titulo);
+            CrearContenido(registrar);
+            ConectarEventos();
+            TemaAplicacion.Registrar(this);
+        }
+
+        private void ConfigurarVentana(string titulo)
         {
             Text = titulo;
             StartPosition = FormStartPosition.CenterParent;
@@ -41,10 +47,13 @@ namespace WindowsForms_Presentacion
             MaximizeBox = false;
             BackColor = TemaAplicacion.Actual.Fondo;
             ForeColor = TemaAplicacion.Actual.Texto;
-            int indice;
-            if (int.TryParse(ConfigurationManager.AppSettings["CamaraFacial"], out indice) && indice >= 0 && indice <= 10)
+            if (int.TryParse(ConfigurationManager.AppSettings["CamaraFacial"], out int indice) &&
+                indice >= camara.Minimum && indice <= camara.Maximum)
                 camara.Value = indice;
+        }
 
+        private void CrearContenido(bool registrar)
+        {
             var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5, Padding = new Padding(20) };
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -72,7 +81,6 @@ namespace WindowsForms_Presentacion
             camara.Margin = new Padding(0, 8, 8, 0);
             acciones.Controls.Add(camara);
             acciones.Controls.Add(encender);
-            accionCaptura = registrar ? "Registrar rostro" : "Verificar rostro";
             capturar.Text = accionCaptura;
             acciones.Controls.Add(capturar);
             var cancelar = new AccesoButton { Text = "Cancelar", Size = new Size(88, 38), Plano = true };
@@ -90,9 +98,13 @@ namespace WindowsForms_Presentacion
             TemaAplicacion.DefinirRol(privacidad, RolTema.TextoSecundario);
             layout.Controls.Add(privacidad, 0, 4);
             Controls.Add(layout);
+        }
+
+        private void ConectarEventos()
+        {
             encender.Click += async (s, e) =>
             {
-                if (enCurso) captura.Cancel();
+                if (cancelacionCamara != null) cancelacionCamara.Cancel();
                 else await IniciarAsync();
             };
             capturar.Click += (s, e) =>
@@ -102,167 +114,96 @@ namespace WindowsForms_Presentacion
                 estado.Text = "Mantén el rostro visible y mira de frente.";
             };
             Shown += async (s, e) => await IniciarAsync();
-            FormClosing += (s, e) =>
-            {
-                if (!enCurso) return;
-                e.Cancel = true;
-                cerrando = true;
-                cierre.Cancel();
-                captura.Cancel();
-                estado.Text = "Cerrando cámara…";
-            };
-            FormClosed += (s, e) =>
-            {
-                video.Image?.Dispose();
-                video.Image = null;
-                cierre.Dispose();
-            };
-            TemaAplicacion.Registrar(this);
+            FormClosing += AlCerrar;
+            FormClosed += (s, e) => CambiarImagen(null);
+        }
+
+        private void AlCerrar(object sender, FormClosingEventArgs e)
+        {
+            if (cancelacionCamara == null) return;
+
+            e.Cancel = true;
+            cerrando = true;
+            cancelacionCamara.Cancel();
+            estado.Text = "Cerrando cámara…";
         }
 
         private async Task IniciarAsync()
         {
-            if (enCurso || cerrando) return;
-            enCurso = true;
+            if (cancelacionCamara != null || cerrando) return;
+
+            Captura = null;
             solicitarCaptura = false;
             camara.Enabled = capturar.Enabled = false;
             encender.Text = "Detener cámara";
             estado.Text = "Cargando los modelos faciales y abriendo la cámara…";
-            captura = CancellationTokenSource.CreateLinkedTokenSource(cierre.Token);
-            var token = captura.Token;
+            var cancelacion = new CancellationTokenSource();
+            cancelacionCamara = cancelacion;
+            var token = cancelacion.Token;
             int indice = (int)camara.Value;
-            bool huboError = false;
+            string mensajeError = null;
             try
             {
-                var resultado = await Task.Run(() =>
-                {
-                    if (token.IsCancellationRequested) return null;
-                    try
-                    {
-                        return Capturar(indice, token);
-                    }
-                    catch (OperationCanceledException) when (token.IsCancellationRequested)
-                    {
-                        return null;
-                    }
-                });
-                if (resultado != null && !token.IsCancellationRequested)
-                {
-                    Captura = resultado;
-                    // El hilo de captura ya liberó la cámara.
-                    enCurso = false;
-                    DialogResult = DialogResult.OK;
-                    Close();
-                }
+                var resultado = await Task.Run(() => capturador.Capturar(indice, () => solicitarCaptura,
+                    vista => MostrarVistaPrevia(vista, token), token), token);
+                if (!token.IsCancellationRequested) Captura = resultado;
             }
             catch (Exception error)
             {
-                huboError = true;
-                if (!cerrando && !IsDisposed)
-                    estado.Text = MensajeError(error);
+                if (!token.IsCancellationRequested) mensajeError = MensajeError(error);
             }
             finally
             {
-                enCurso = false;
-                captura.Dispose();
-                captura = null;
-                if (!IsDisposed)
-                {
-                    capturar.Enabled = false;
-                    camara.Enabled = true;
-                    encender.Text = "Encender cámara";
-                    video.Image?.Dispose();
-                    video.Image = null;
-                    if (cerrando) Close();
-                    else if (!huboError)
-                        estado.Text = "Cámara detenida. Puedes volver a encenderla.";
-                }
+                cancelacionCamara = null;
+                cancelacion.Dispose();
             }
+
+            if (IsDisposed) return;
+            if (cerrando || Captura != null)
+            {
+                if (Captura != null) DialogResult = DialogResult.OK;
+                Close();
+                return;
+            }
+
+            CambiarImagen(null);
+            capturar.Enabled = false;
+            camara.Enabled = true;
+            encender.Text = "Encender cámara";
+            estado.Text = mensajeError ?? "Cámara detenida. Puedes volver a encenderla.";
         }
 
-        private CapturaFacial Capturar(int indice, CancellationToken token)
+        private void MostrarVistaPrevia(VistaPreviaFacial vista, CancellationToken token)
         {
-            using (var motor = new MotorReconocimientoFacial())
-            using (var fuente = AbrirCamara(indice, token))
-            using (var frame = new Mat())
+            // La actualización se completa en el hilo de la interfaz antes de leer la próxima imagen.
+            Invoke(new Action(() =>
             {
-                var muestras = new SesionCapturaFacial();
-                int fallos = 0;
-                while (!token.IsCancellationRequested)
+                if (cerrando)
                 {
-                    bool tomandoMuestras = solicitarCaptura;
-                    if (!fuente.Read(frame) || frame.Empty())
-                    {
-                        muestras.Reiniciar();
-                        if (++fallos >= 20)
-                            throw new InvalidOperationException("La cámara no está entregando imágenes. Cierra otras aplicaciones que la usen o prueba otro número de cámara.");
-                        token.WaitHandle.WaitOne(150);
-                        continue;
-                    }
-                    fallos = 0;
-                    var analisis = motor.Analizar(frame, extraerCaracteristicas: tomandoMuestras);
-                    if (token.IsCancellationRequested) break;
-                    string mensaje = analisis.Indicacion;
-                    if (tomandoMuestras)
-                    {
-                        if (analisis.Caracteristicas == null) muestras.Reiniciar();
-                        else
-                        {
-                            var resultado = muestras.AgregarMuestra(analisis.Caracteristicas);
-                            if (resultado != null) return resultado;
-                            mensaje = $"Mantén el rostro visible. Muestra {muestras.Muestras} de {SesionCapturaFacial.MuestrasRequeridas}…";
-                        }
-                    }
-                    else if (analisis.RostroApto)
-                    {
-                        mensaje = "Pulsa «" + accionCaptura + "» y mantén la mirada al frente.";
-                    }
-                    if (analisis.Rostro.HasValue)
-                        Cv2.Rectangle(frame, analisis.Rostro.Value, analisis.RostroApto ? Scalar.LimeGreen : Scalar.Orange, 2);
-                    Cv2.Flip(frame, frame, FlipMode.Y);
-                    Cv2.ImEncode(".bmp", frame, out byte[] imagen);
-                    Bitmap vista;
-                    using (var stream = new MemoryStream(imagen))
-                    using (var original = new Bitmap(stream)) vista = new Bitmap(original);
-                    // Invoke limita la cola a una imagen y mantiene el bitmap en el hilo UI.
-                    try
-                    {
-                        Invoke(new Action(() =>
-                        {
-                            if (cerrando) { vista.Dispose(); return; }
-                            var anterior = video.Image;
-                            video.Image = vista;
-                            anterior?.Dispose();
-                            if (tomandoMuestras || !solicitarCaptura) estado.Text = mensaje;
-                            capturar.Enabled = analisis.RostroApto && !solicitarCaptura && !token.IsCancellationRequested;
-                        }));
-                    }
-                    catch { vista.Dispose(); throw; }
-                    token.WaitHandle.WaitOne(160);
+                    vista.Imagen.Dispose();
+                    return;
                 }
-                return null;
-            }
+
+                if (vista.TomandoMuestras || !solicitarCaptura) estado.Text = ObtenerIndicacion(vista);
+                capturar.Enabled = vista.RostroApto && !solicitarCaptura && !token.IsCancellationRequested;
+                CambiarImagen(vista.Imagen);
+            }));
         }
 
-        private static VideoCapture AbrirCamara(int indice, CancellationToken token)
+        private string ObtenerIndicacion(VistaPreviaFacial vista)
         {
-            foreach (var backend in new[] { VideoCaptureAPIs.DSHOW, VideoCaptureAPIs.MSMF })
-            {
-                token.ThrowIfCancellationRequested();
-                var fuente = new VideoCapture();
-                try
-                {
-                    if (fuente.Open(indice, backend) && fuente.IsOpened())
-                    {
-                        fuente.Set(VideoCaptureProperties.FrameWidth, 640);
-                        fuente.Set(VideoCaptureProperties.FrameHeight, 480);
-                        return fuente;
-                    }
-                }
-                catch (OpenCVException) { }
-                fuente.Dispose();
-            }
-            throw new InvalidOperationException("No se pudo abrir la cámara. Revisa los permisos de cámara de Windows, cierra otras aplicaciones que la usen o prueba otro número de cámara.");
+            if (vista.Muestras.HasValue)
+                return $"Mantén el rostro visible. Muestra {vista.Muestras.Value} de {SesionCapturaFacial.MuestrasRequeridas}…";
+            if (!vista.TomandoMuestras && vista.RostroApto)
+                return $"Pulsa «{accionCaptura}» y mantén la mirada al frente.";
+            return vista.Indicacion;
+        }
+
+        private void CambiarImagen(Image imagen)
+        {
+            var anterior = video.Image;
+            video.Image = imagen;
+            anterior?.Dispose();
         }
 
         private static string MensajeError(Exception error)

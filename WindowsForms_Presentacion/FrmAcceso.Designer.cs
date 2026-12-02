@@ -1,6 +1,6 @@
 ﻿namespace WindowsForms_Presentacion
 {
-    partial class Form1
+    partial class FrmAcceso
     {
         /// <summary>
         /// Variable del diseñador necesaria.
@@ -30,13 +30,13 @@
         {
             this.SuspendLayout();
             // 
-            // Form1
+            // FrmAcceso
             // 
             this.AutoScaleDimensions = new System.Drawing.SizeF(8F, 16F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
             this.ClientSize = new System.Drawing.Size(1082, 555);
-            this.Name = "Form1";
-            this.Text = "Form1";
+            this.Name = "FrmAcceso";
+            this.Text = "AssistPRO | Acceso del personal";
             this.ResumeLayout(false);
 
         }

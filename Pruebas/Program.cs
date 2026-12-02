@@ -8,7 +8,7 @@ using Persistencia;
 namespace Pruebas
 {
     // Runner sin conexión a Oracle ni cámara. Un fallo devuelve código 1.
-    internal static class Program
+    public static class Program
     {
         private static int ejecutadas;
 
@@ -254,7 +254,8 @@ namespace Pruebas
 
                 var marca = await servicio.RegistrarAsync(new SesionUsuario(UsuarioActivo(1)), 7, "Salida", CompletarCaptura(Vector(0)));
                 Verificar(repositorioMarcacion.Guardados == 1 && marca.IdEmpleado == 101 && marca.IdDispositivo == 7 &&
-                    marca.TipoMarcacion == "Salida", "La marcación debe usar el empleado reconocido y la selección de la interfaz.");
+                    marca.TipoMarcacion == "Salida" && marca.MetodoVerificacion == "Facial",
+                    "La marcación debe usar el empleado reconocido, la selección de la interfaz y el método facial.");
             });
 
             await Probar("Las modificaciones administrativas requieren una sesión de administrador", async () =>
@@ -266,6 +267,30 @@ namespace Pruebas
                 await EsperarAsync<UnauthorizedAccessException>(() => consulta.EliminarAsync<Sede>(empleado, 1));
                 await EsperarAsync<UnauthorizedAccessException>(() => consulta.ActualizarUsuarioAsync(empleado,
                     new Usuario { IdUsuario = 1 }, new CuentaAdministrada { IdUsuario = 1 }));
+            });
+            await Probar("La marcación facial sugiere la salida de una guardia que empezó la víspera", () =>
+            {
+                var hoy = new DateTime(2026, 11, 21);
+                var ahora = hoy.AddHours(7);
+                var entradaGuardia = new RegistroAsistencia
+                {
+                    Fecha = hoy.AddDays(-1), Hora = new DateTime(2000, 1, 1, 19, 0, 0), TipoMarcacion = "ENTRADA"
+                };
+                var salidaProgramada = new RegistroAsistencia
+                {
+                    Fecha = hoy, Hora = hoy.AddHours(8), TipoMarcacion = "Salida"
+                };
+                var entradaAnterior = new RegistroAsistencia
+                {
+                    Fecha = hoy.AddDays(-1), Hora = hoy.AddDays(-1).AddHours(6), TipoMarcacion = "Entrada"
+                };
+                Verificar(MarcacionesAdministrativas.SugerirTipo(new[] { salidaProgramada, entradaGuardia }, ahora) == "Salida",
+                    "Una entrada válida de la víspera debe sugerir la salida, incluso con una marcación futura.");
+                Verificar(MarcacionesAdministrativas.SugerirTipo(new[] { entradaAnterior }, ahora) == "Entrada",
+                    "Una entrada de hace más de un día no debe influir en la sugerencia.");
+                Verificar(MarcacionesAdministrativas.SugerirTipo(new[] { entradaGuardia, salidaProgramada }, hoy.AddHours(9)) == "Entrada",
+                    "Una salida ya registrada debe sugerir la siguiente entrada.");
+                return Task.CompletedTask;
             });
             await Probar("Una edición conserva la identidad del registro original", async () =>
             {
@@ -379,18 +404,20 @@ namespace Pruebas
             throw new Exception("Se esperaba " + typeof(T).Name + ".");
         }
 
-        private sealed class RepositorioMarcacionFalso : IRepositorioMarcacionFacial
+        private sealed class RepositorioMarcacionFalso : IRepositorioMarcacion
         {
             public int Guardados;
 
-            public Task<RegistroAsistencia> GuardarMarcacionAsync(SesionUsuario identidad, int idDispositivo, string tipoMarcacion)
+            public Task<RegistroAsistencia> GuardarAsync(SesionUsuario identidad, int idDispositivo,
+                string tipoMarcacion, string metodoVerificacion)
             {
                 Guardados++;
                 return Task.FromResult(new RegistroAsistencia
                 {
                     IdEmpleado = identidad.IdEmpleado,
                     IdDispositivo = idDispositivo,
-                    TipoMarcacion = tipoMarcacion
+                    TipoMarcacion = tipoMarcacion,
+                    MetodoVerificacion = metodoVerificacion
                 });
             }
         }

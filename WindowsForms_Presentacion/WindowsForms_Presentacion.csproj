@@ -44,7 +44,6 @@
     <Reference Include="System.Deployment" />
     <Reference Include="System.Drawing" />
     <Reference Include="System.Net.Http" />
-    <Reference Include="System.Security" />
     <Reference Include="System.Windows.Forms" />
     <Reference Include="System.Xml" />
   </ItemGroup>
@@ -55,13 +54,17 @@
     <Compile Include="FrmCapturaFacial.cs">
       <SubType>Form</SubType>
     </Compile>
+    <Compile Include="CapturadorFacial.cs" />
     <Compile Include="MotorReconocimientoFacial.cs" />
     <Compile Include="InferenciaFacialOnnx.cs" />
-    <Compile Include="Form1.cs">
+    <Compile Include="FrmAcceso.cs">
       <SubType>Form</SubType>
     </Compile>
-    <Compile Include="Form1.Designer.cs">
-      <DependentUpon>Form1.cs</DependentUpon>
+    <Compile Include="FrmAcceso.Designer.cs">
+      <DependentUpon>FrmAcceso.cs</DependentUpon>
+    </Compile>
+    <Compile Include="ControlesAcceso.cs">
+      <SubType>Component</SubType>
     </Compile>
     <Compile Include="FrmAdministrador.cs">
       <SubType>Form</SubType>
@@ -69,21 +72,25 @@
     <Compile Include="FrmAdministrador.Catalogos.cs">
       <SubType>Form</SubType>
     </Compile>
-    <Compile Include="FrmAdministrador.Dashboard.cs">
-      <SubType>Form</SubType>
+    <Compile Include="ControlesAdministrador.cs" />
+    <Compile Include="GraficoDashboard.cs">
+      <SubType>Component</SubType>
     </Compile>
+    <Compile Include="PanelDashboard.cs" />
     <Compile Include="FrmAdministrador.Operaciones.cs">
       <SubType>Form</SubType>
     </Compile>
-    <Compile Include="VisitantesLocal.cs" />
     <Compile Include="Program.cs" />
     <Compile Include="TemaAplicacion.cs" />
     <Compile Include="SelectorDeslizante.cs">
       <SubType>Component</SubType>
     </Compile>
     <Compile Include="Properties\AssemblyInfo.cs" />
+    <EmbeddedResource Include="FrmAcceso.resx">
+      <DependentUpon>FrmAcceso.cs</DependentUpon>
+    </EmbeddedResource>
     <EmbeddedResource Include="Properties\Resources.resx">
-      <Generator>ResXFileCodeGenerator</Generator>
+      <Generator>PublicResXFileCodeGenerator</Generator>
       <LastGenOutput>Resources.Designer.cs</LastGenOutput>
       <SubType>Designer</SubType>
     </EmbeddedResource>
@@ -92,7 +99,7 @@
       <DependentUpon>Resources.resx</DependentUpon>
     </Compile>
     <None Include="Properties\Settings.settings">
-      <Generator>SettingsSingleFileGenerator</Generator>
+      <Generator>PublicSettingsSingleFileGenerator</Generator>
       <LastGenOutput>Settings.Designer.cs</LastGenOutput>
     </None>
     <Compile Include="Properties\Settings.Designer.cs">
@@ -116,14 +123,13 @@
     <PackageReference Include="OpenCvSharp4" Version="4.13.0.20261107" />
     <PackageReference Include="OpenCvSharp4.runtime.win" Version="4.13.0.20261107" />
     <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.24.4" />
-    <PackageReference Include="QRCoder" Version="1.9.0" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Entidades\Entidades.csproj" />
     <ProjectReference Include="..\Persistencia\Persistencia.csproj" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
-  <ItemGroup Condition="'$(PrepararBiometriaFacial)' == 'true'">
+  <ItemGroup Condition="'$(PrepararBiometriaFacial)' == 'true' Or (Exists('Modelos\face_detection_yunet_2023mar.onnx') And Exists('Modelos\face_recognition_sface_2021dec.onnx'))">
     <Content Include="Modelos\face_detection_yunet_2023mar.onnx;Modelos\face_recognition_sface_2021dec.onnx">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
@@ -132,8 +138,7 @@
     </Content>
     <None Include="Modelos\README.md" />
   </ItemGroup>
-  <Target Name="PrepararModelosFaciales" BeforeTargets="PrepareForBuild"
-          Condition="'$(PrepararBiometriaFacial)' == 'true'">
+  <Target Name="PrepararModelosFaciales" BeforeTargets="PrepareForBuild" Condition="'$(PrepararBiometriaFacial)' == 'true'">
     <Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\..\Scripts\Preparar-ModelosFaciales.ps1&quot;" />
   </Target>
   <ItemGroup>

@@ -5,7 +5,7 @@ using System.Windows.Forms;
 
 namespace WindowsForms_Presentacion
 {
-    internal sealed class SelectorDeslizante : CheckBox
+    public sealed class SelectorDeslizante : CheckBox
     {
         private readonly Timer animacion = new Timer { Interval = 15 };
         private string opcionIzquierda = string.Empty;

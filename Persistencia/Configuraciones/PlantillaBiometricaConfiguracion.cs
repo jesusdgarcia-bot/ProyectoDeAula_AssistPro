@@ -3,7 +3,7 @@ using Entidades;
 
 namespace Persistencia.Configuraciones
 {
-    internal class PlantillaBiometricaConfiguracion : EntityTypeConfiguration<PlantillaBiometrica>
+    public class PlantillaBiometricaConfiguracion : EntityTypeConfiguration<PlantillaBiometrica>
     {
         public PlantillaBiometricaConfiguracion()
         {

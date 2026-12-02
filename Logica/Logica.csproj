@@ -47,16 +47,29 @@
     <Reference Include="System.Xml"/>
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="Class1.cs" />
+    <Compile Include="ClavesPbkdf2.cs" />
+    <Compile Include="DiasDelTurno.cs" />
+    <Compile Include="IConsultaAsistencia.cs" />
+    <Compile Include="IConsultaDashboard.cs" />
+    <Compile Include="IConsultaTurnos.cs" />
+    <Compile Include="IRepositorioMarcacion.cs" />
+    <Compile Include="MarcacionesAdministrativas.cs" />
     <Compile Include="PlantillaFacial.cs" />
+    <Compile Include="ReglasMarcacionPersonal.cs" />
+    <Compile Include="ServicioAutenticacion.cs" />
+    <Compile Include="ServicioConsultaTurnos.cs" />
     <Compile Include="ServicioReconocimientoFacial.cs" />
     <Compile Include="ServicioMarcacionFacial.cs" />
     <Compile Include="ServicioMarcacionConClave.cs" />
     <Compile Include="PlanificacionTurnos.cs" />
     <Compile Include="SesionCapturaFacial.cs" />
+    <Compile Include="SesionUsuario.cs" />
     <Compile Include="IConsultaAdministracion.cs" />
     <Compile Include="ResumenDashboard.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
   </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Entidades\Entidades.csproj" />
+  </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
- <ItemGroup><Compile Include="Autenticacion.cs" /><Compile Include="ClavesPbkdf2.cs" /><ProjectReference Include="..\Entidades\Entidades.csproj" /></ItemGroup><ItemGroup><Compile Include="IConsultaAsistencia.cs" /></ItemGroup></Project>
+</Project>

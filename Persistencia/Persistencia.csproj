@@ -48,10 +48,15 @@
     <Reference Include="System.Xml"/>
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="AccesoAdministrativo.cs" />
     <Compile Include="AssistProContext.cs" />
     <Compile Include="ConsultaAdministracion.cs" />
+    <Compile Include="ConsultaAsignacionesTurno.cs" />
+    <Compile Include="ConsultaAsistencia.cs" />
+    <Compile Include="ConsultaDashboard.cs" />
     <Compile Include="RepositorioFacial.cs" />
-    <Compile Include="RepositorioMarcacionFacial.cs" />
+    <Compile Include="RepositorioMarcacion.cs" />
+    <Compile Include="RepositorioUsuarios.cs" />
     <Compile Include="OracleDbConfiguration.cs" />
     <Compile Include="Migrations\Configuration.cs" />
     <Compile Include="Migrations\202610190147438_InitialCreate.cs" />
@@ -85,6 +90,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Entidades\Entidades.csproj" />
+    <ProjectReference Include="..\Logica\Logica.csproj" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
- <ItemGroup><Compile Include="RepositorioUsuarios.cs" /><ProjectReference Include="..\Logica\Logica.csproj" /></ItemGroup><ItemGroup><Compile Include="ConsultaAsistencia.cs" /></ItemGroup></Project>
+</Project>

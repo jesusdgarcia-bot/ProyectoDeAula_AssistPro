@@ -6,7 +6,7 @@ using Logica;
 
 namespace WindowsForms_Presentacion
 {
-    internal sealed partial class FrmAdministrador
+    public sealed partial class FrmAdministrador
     {
         private void ConfigurarCatalogos()
         {

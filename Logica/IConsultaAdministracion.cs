@@ -7,7 +7,6 @@ namespace Logica
 {
     public interface IConsultaAdministracion
     {
-        Task<ResumenDashboard> ObtenerDashboardAsync(SesionUsuario sesion, DateTime desde, DateTime hasta);
         Task<List<RegistroAsistencia>> ConsultarAsistenciaAsync(DateTime desde, DateTime hasta, int? idEmpleado = null,
             string busqueda = null);
         Task<List<Empleado>> ListarEmpleadosAsync();

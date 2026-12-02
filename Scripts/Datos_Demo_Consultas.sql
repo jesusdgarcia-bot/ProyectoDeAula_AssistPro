@@ -103,5 +103,4 @@ EXCEPTION
         RAISE;
 END;
 /
-
 -- Ejecutar COMMIT para conservar el lote o ROLLBACK para descartarlo.

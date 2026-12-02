@@ -8,7 +8,7 @@ using Logica;
 
 namespace WindowsForms_Presentacion
 {
-    internal sealed partial class FrmAdministrador
+    public sealed partial class FrmAdministrador
     {
         private void ConfigurarOperaciones()
         {
@@ -63,158 +63,10 @@ namespace WindowsForms_Presentacion
                 {
                     plantilla.IdPlantilla, plantilla.Empleado, plantilla.TipoBiometria,
                     plantilla.FechaRegistro.ToString("dd/MM/yyyy")
-                }, reconocimientoHabilitado ? (Func<Task<bool>>)(() => RegistrarRostroAsync()) : null,
-                editar: reconocimientoHabilitado ? (Func<PlantillaAdministrada, Task<bool>>)RegistrarRostroAsync : null,
+                }, ReconocimientoHabilitado ? (Func<Task<bool>>)(() => RegistrarRostroAsync()) : null,
+                editar: ReconocimientoHabilitado ? (Func<PlantillaAdministrada, Task<bool>>)RegistrarRostroAsync : null,
                 eliminar: plantilla => consulta.EliminarAsync<PlantillaBiometrica>(sesion, plantilla.IdPlantilla),
                 textoAgregar: "Registrar rostro");
-            AgregarVista(ModuloVisitantes, new[] { "Nombre", "Documento / ID", "Correo", "Fecha de registro" },
-                ServicioVisitantes.ListarAsync, visitante => new object[]
-                {
-                    visitante.Nombre, visitante.Identificacion, visitante.Correo,
-                    visitante.FechaRegistro.ToString("dd/MM/yyyy HH:mm")
-                }, () => AgregarVisitanteAsync());
-        }
-
-        private async Task<bool> AgregarVisitanteAsync()
-        {
-            var configuracion = ServicioVisitantes.LeerConfiguracionCorreo();
-            if (configuracion == null)
-            {
-                if (!ConfigurarCorreoVisitantes()) return false;
-                configuracion = ServicioVisitantes.LeerConfiguracionCorreo();
-                if (configuracion == null) return false;
-            }
-
-            var nombre = CampoRegistro.Texto("Nombre completo", 120);
-            var identificacion = CampoRegistro.Texto("Documento / ID", 30);
-            var correo = CampoRegistro.Texto("Correo electrónico", 160);
-            using (var editor = new EditorRegistro("Registrar visitante y enviar QR", nombre, identificacion, correo))
-            {
-                while (!IsDisposed && !Disposing && editor.ShowDialog(this) == DialogResult.OK)
-                {
-                    VisitanteLocal visitante;
-                    byte[] imagenQr;
-                    try
-                    {
-                        string direccion = correo.ValorTexto;
-                        new System.Net.Mail.MailAddress(direccion);
-                        visitante = new VisitanteLocal
-                        {
-                            Nombre = nombre.ValorTexto,
-                            Identificacion = identificacion.ValorTexto,
-                            Correo = direccion,
-                            CodigoQr = Guid.NewGuid().ToString("N"),
-                            FechaRegistro = DateTime.Now
-                        };
-                        imagenQr = ServicioVisitantes.GenerarQr(visitante);
-                        ServicioVisitantes.Guardar(visitante);
-                    }
-                    catch (Exception error) when (error is ArgumentException || error is InvalidOperationException ||
-                        error is FormatException)
-                    {
-                        MessageBox.Show(this, error.Message, "Datos del visitante", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                        continue;
-                    }
-
-                    estado.Text = "Visitante guardado en este equipo. Enviando el código QR…";
-                    try
-                    {
-                        await ServicioVisitantes.EnviarQrAsync(visitante, configuracion, imagenQr);
-                        if (!IsDisposed && !Disposing) estado.Text = "Código QR enviado a " + visitante.Correo + ".";
-                    }
-                    catch (InvalidOperationException error)
-                    {
-                        if (!IsDisposed && !Disposing) estado.Text = error.Message;
-                    }
-                    return true;
-                }
-            }
-            return false;
-        }
-
-        private void AbrirConfiguracionCorreoVisitantes()
-        {
-            try
-            {
-                ConfigurarCorreoVisitantes();
-            }
-            catch (Exception error)
-            {
-                InformarErrorOperacion(error);
-            }
-        }
-
-        private bool ConfigurarCorreoVisitantes()
-        {
-            var actual = ServicioVisitantes.LeerConfiguracionCorreo();
-            var servidor = CampoRegistro.Texto("Servidor SMTP", 160).ConTexto(actual?.Servidor ?? "smtp.gmail.com");
-            var puerto = CampoRegistro.Texto("Puerto SMTP con TLS", 5).ConTexto((actual?.Puerto ?? 587).ToString());
-            var remitente = CampoRegistro.Texto("Correo remitente", 160).ConTexto(actual?.Remitente);
-            var usuario = CampoRegistro.Texto("Usuario SMTP", 160).ConTexto(actual?.Usuario);
-            var clave = CampoRegistro.Clave("Contraseña o clave de aplicación (vacía para conservar)", requerido: false);
-
-            using (var editor = new EditorRegistro("Configurar envío de correo", servidor, puerto, remitente, usuario, clave))
-            {
-                while (!IsDisposed && !Disposing && editor.ShowDialog(this) == DialogResult.OK)
-                {
-                    try
-                    {
-                        int numeroPuerto;
-                        if (!int.TryParse(puerto.ValorTexto, out numeroPuerto) || numeroPuerto < 1 || numeroPuerto > 65535)
-                            throw new ArgumentException("El puerto SMTP debe ser un número entre 1 y 65535.");
-                        string contrasena = clave.ValorTexto ?? actual?.Clave;
-                        if (string.IsNullOrWhiteSpace(contrasena))
-                            throw new ArgumentException("Escribe la contraseña SMTP o la clave de aplicación del correo.");
-                        new System.Net.Mail.MailAddress(remitente.ValorTexto);
-                        ServicioVisitantes.GuardarConfiguracionCorreo(new ConfiguracionCorreoLocal
-                        {
-                            Servidor = servidor.ValorTexto,
-                            Puerto = numeroPuerto,
-                            Remitente = remitente.ValorTexto,
-                            Usuario = usuario.ValorTexto,
-                            Clave = contrasena
-                        });
-                        MessageBox.Show(this, "La configuración de correo quedó protegida en este equipo.",
-                            "Correo de visitantes", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                        return true;
-                    }
-                    catch (Exception error) when (error is ArgumentException || error is InvalidOperationException ||
-                        error is FormatException)
-                    {
-                        MessageBox.Show(this, error.Message, "Configuración de correo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    }
-                }
-            }
-            return false;
-        }
-
-        private async Task ReenviarQrVisitanteAsync()
-        {
-            if (cargando || tabla.SelectedRows.Count != 1 || !(tabla.SelectedRows[0].Tag is VisitanteLocal visitante)) return;
-            try
-            {
-                var configuracion = ServicioVisitantes.LeerConfiguracionCorreo();
-                if (configuracion == null)
-                {
-                    if (!ConfigurarCorreoVisitantes()) return;
-                    configuracion = ServicioVisitantes.LeerConfiguracionCorreo();
-                    if (configuracion == null) return;
-                }
-                CambiarCarga(true);
-                estado.Text = "Reenviando el código QR a " + visitante.Correo + "…";
-                await ServicioVisitantes.EnviarQrAsync(visitante, configuracion);
-                estado.Text = "Código QR reenviado a " + visitante.Correo + ".";
-            }
-            catch (Exception error)
-            {
-                if (!IsDisposed && !Disposing)
-                    estado.Text = error is InvalidOperationException ? error.Message
-                        : "No se pudo reenviar el QR. Verifica la conexión y la configuración SMTP.";
-            }
-            finally
-            {
-                CambiarCarga(false);
-            }
         }
 
         private async Task<bool> RegistrarRostroAsync(PlantillaAdministrada original = null)
@@ -246,8 +98,7 @@ namespace WindowsForms_Presentacion
             {
                 if (captura.ShowDialog(this) != DialogResult.OK) return false;
                 estado.Text = "Guardando plantilla facial en Oracle…";
-                var servicio = new Logica.ServicioReconocimientoFacial(new Persistencia.RepositorioFacial(estadoActivo), estadoActivo);
-                await servicio.RegistrarAsync(sesion, seleccionado.IdEmpleado, captura.Captura);
+                await reconocimiento.RegistrarAsync(sesion, seleccionado.IdEmpleado, captura.Captura);
                 return true;
             }
         }
@@ -319,44 +170,30 @@ namespace WindowsForms_Presentacion
             var fecha = CampoRegistro.Fecha("Fecha de la marcación").ConFecha(original?.Fecha);
             var hora = CampoRegistro.Hora("Hora real de entrada o salida").ConHora(original?.Hora);
             var tipo = CampoRegistro.Opciones("Tipo de marcación", "Entrada", "Salida").SeleccionarTexto(original?.TipoMarcacion);
-            DateTime dia = PlanificacionTurnos.AhoraColombia.Date;
-            int idEmpleado = 0;
+            RegistroAsistencia marcacion = null;
             bool guardado = await GuardarRegistroAsync(original == null ? "Marcación manual" : "Corregir marcación", original, () =>
             {
-                dia = fecha.ValorFecha.Date;
-                idEmpleado = empleado.ValorId;
-                DateTime horaRegistro = original != null && original.Fecha.Date == dia && original.Hora.TimeOfDay == hora.ValorHora
-                    ? original.Hora : dia.Add(hora.ValorHora);
-                string metodo = original?.MetodoVerificacion ?? "Manual";
-                if (original != null &&
-                    (original.IdEmpleado != idEmpleado || original.IdDispositivo != dispositivo.ValorId ||
-                        original.Fecha.Date != dia || original.Hora != horaRegistro || original.TipoMarcacion != tipo.ValorTexto))
-                    metodo = "Manual";
-                return new RegistroAsistencia
-                {
-                    IdRegistro = original?.IdRegistro ?? 0,
-                    IdEmpleado = idEmpleado,
-                    IdDispositivo = dispositivo.ValorId,
-                    Fecha = fecha.ValorFecha,
-                    Hora = horaRegistro,
-                    TipoMarcacion = tipo.ValorTexto,
-                    MetodoVerificacion = metodo
-                };
+                marcacion = MarcacionesAdministrativas.CrearManual(original, empleado.ValorId, dispositivo.ValorId,
+                    fecha.ValorFecha, hora.ValorHora, tipo.ValorTexto);
+                return marcacion;
             }, empleado, dispositivo, fecha, hora, tipo);
             if (guardado && !IsDisposed && !Disposing)
             {
+                DateTime dia = marcacion.Fecha.Date;
                 if (dia < desde.Value.Date || dia > hasta.Value.Date)
                     desde.Value = hasta.Value = dia;
-                if (idEmpleadoFiltrado.HasValue) idEmpleadoFiltrado = idEmpleado;
-                if (idSedeFiltrada.HasValue) idSedeFiltrada = dispositivos.First(d => d.IdDispositivo == dispositivo.ValorId).IdSede;
-                if (idUnidadFiltrada.HasValue) idUnidadFiltrada = empleados.First(e => e.IdEmpleado == idEmpleado).IdDepartamento;
+                if (idEmpleadoFiltrado.HasValue) idEmpleadoFiltrado = marcacion.IdEmpleado;
+                if (idSedeFiltrada.HasValue)
+                    idSedeFiltrada = dispositivos.First(d => d.IdDispositivo == marcacion.IdDispositivo).IdSede;
+                if (idUnidadFiltrada.HasValue)
+                    idUnidadFiltrada = empleados.First(e => e.IdEmpleado == marcacion.IdEmpleado).IdDepartamento;
             }
             return guardado;
         }
 
         private async Task TomarAsistenciaFacialAsync()
         {
-            if (cargando || !reconocimientoHabilitado) return;
+            if (cargando || !ReconocimientoHabilitado) return;
             string resultadoCarga = null;
             CambiarCarga(true);
             try
@@ -378,9 +215,7 @@ namespace WindowsForms_Presentacion
                     }
 
                     estado.Text = "Verificando la identidad…";
-                    var servicio = new ServicioReconocimientoFacial(
-                        new Persistencia.RepositorioFacial(estadoActivo), estadoActivo);
-                    var identidad = await servicio.AutenticarAsync(captura.Captura);
+                    var identidad = await reconocimiento.AutenticarAsync(captura.Captura);
                     if (IsDisposed || Disposing) return;
                     if (identidad == null)
                     {
@@ -388,14 +223,11 @@ namespace WindowsForms_Presentacion
                         return;
                     }
 
-                    DateTime hoy = PlanificacionTurnos.AhoraColombia.Date;
-                    var marcaciones = await consulta.ConsultarAsistenciaAsync(hoy, hoy, identidad.IdEmpleado);
+                    DateTime ahora = PlanificacionTurnos.AhoraColombia;
+                    var marcaciones = await consulta.ConsultarAsistenciaAsync(ahora.Date.AddDays(-1), ahora.Date, identidad.IdEmpleado);
                     if (IsDisposed || Disposing) return;
-                    string ultimaMarcacion = marcaciones.FirstOrDefault()?.TipoMarcacion?.Trim();
-                    string sugerencia = string.Equals(ultimaMarcacion, "Entrada", StringComparison.OrdinalIgnoreCase)
-                        ? "Salida" : "Entrada";
                     var tipo = CampoRegistro.Opciones("Tipo de marcación", "Entrada", "Salida")
-                        .SeleccionarTexto(sugerencia);
+                        .SeleccionarTexto(MarcacionesAdministrativas.SugerirTipo(marcaciones, ahora));
 
                     var dispositivoSugerido = dispositivos.FirstOrDefault(elemento =>
                         elemento.Sede?.NombreSede?.IndexOf("San Mart", StringComparison.CurrentCultureIgnoreCase) >= 0)
@@ -407,19 +239,9 @@ namespace WindowsForms_Presentacion
 
                     estado.Text = "Identidad confirmada: " + identidad.Nombre + ". Revisa y confirma la marcación.";
                     bool guardado = await GuardarRegistroAsync("Confirmar asistencia facial · " + identidad.Nombre,
-                        (RegistroAsistencia)null, () =>
-                        {
-                            DateTime ahora = PlanificacionTurnos.AhoraColombia;
-                            return new RegistroAsistencia
-                            {
-                                IdEmpleado = identidad.IdEmpleado,
-                                IdDispositivo = dispositivo.ValorId,
-                                Fecha = ahora.Date,
-                                Hora = ahora,
-                                TipoMarcacion = tipo.ValorTexto,
-                                MetodoVerificacion = "Facial"
-                            };
-                        }, tipo, dispositivo);
+                        (RegistroAsistencia)null, () => MarcacionesAdministrativas.CrearFacial(
+                            identidad.IdEmpleado, dispositivo.ValorId, PlanificacionTurnos.AhoraColombia, tipo.ValorTexto),
+                        tipo, dispositivo);
 
                     if (IsDisposed || Disposing) return;
                     if (guardado)

@@ -3,7 +3,7 @@ using Entidades;
 
 namespace Persistencia.Configuraciones
 {
-    internal class RolConfiguracion : EntityTypeConfiguration<Rol>
+    public class RolConfiguracion : EntityTypeConfiguration<Rol>
     {
         public RolConfiguracion()
         {

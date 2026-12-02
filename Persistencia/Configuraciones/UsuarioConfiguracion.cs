@@ -3,7 +3,7 @@ using Entidades;
 
 namespace Persistencia.Configuraciones
 {
-    internal class UsuarioConfiguracion : EntityTypeConfiguration<Usuario>
+    public class UsuarioConfiguracion : EntityTypeConfiguration<Usuario>
     {
         public UsuarioConfiguracion()
         {

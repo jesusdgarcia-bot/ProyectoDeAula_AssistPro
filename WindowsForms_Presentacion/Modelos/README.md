@@ -6,7 +6,7 @@ La compilación con `/p:PrepararBiometriaFacial=true` prepara los modelos que fa
 powershell -ExecutionPolicy Bypass -File .\Scripts\Preparar-ModelosFaciales.ps1
 ```
 
-La preparación descarga aproximadamente 39 MB desde revisiones fijas y comprueba cada archivo por hash. Durante una captura se usan los modelos que están en `Modelos` junto al ejecutable.
+La preparación descarga aproximadamente 39 MB desde revisiones fijas y comprueba cada archivo por hash. Cuando ambos modelos están en esta carpeta, la compilación los copia a `Modelos` junto al ejecutable. La captura facial usa esa copia.
 
 | Archivo | Hash | Fuente |
 | --- | --- | --- |

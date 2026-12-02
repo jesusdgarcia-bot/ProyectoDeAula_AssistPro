@@ -3,7 +3,7 @@ using Entidades;
 
 namespace Persistencia.Configuraciones
 {
-    internal class CargoConfiguracion : EntityTypeConfiguration<Cargo>
+    public class CargoConfiguracion : EntityTypeConfiguration<Cargo>
     {
         public CargoConfiguracion()
         {

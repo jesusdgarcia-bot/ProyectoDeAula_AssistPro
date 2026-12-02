@@ -1,5 +1,4 @@
 using System;
-using System.Configuration;
 using System.Drawing;
 using System.Linq;
 using System.Threading.Tasks;
@@ -31,22 +30,15 @@ namespace WindowsForms_Presentacion
         private bool cargandoTurno;
         private bool marcando;
 
-        public FrmPrincipal(SesionUsuario sesion, IConsultaAsistencia consulta)
-            : this(sesion, consulta, null, null)
-        {
-        }
-
-        internal FrmPrincipal(SesionUsuario sesion, IConsultaAsistencia consulta, ServicioMarcacionFacial marcacion,
-            ServicioMarcacionConClave marcacionConClave = null)
+        internal FrmPrincipal(SesionUsuario sesion, IConsultaAsistencia consulta, IConsultaTurnos consultaTurnos,
+            int idTerminal, ServicioMarcacionConClave marcacionConClave, ServicioMarcacionFacial marcacionFacial = null)
         {
             this.sesion = sesion ?? throw new ArgumentNullException(nameof(sesion));
             this.consulta = consulta ?? throw new ArgumentNullException(nameof(consulta));
-            marcacionFacial = marcacion;
-            this.marcacionConClave = marcacionConClave;
-            consultaTurnos = consulta as IConsultaTurnos;
-            string terminal = ConfigurationManager.AppSettings["IdTerminalAsistencia"];
-            if (string.IsNullOrWhiteSpace(terminal)) terminal = ConfigurationManager.AppSettings["IdDispositivoFacial"];
-            int.TryParse(terminal, out idTerminal);
+            this.consultaTurnos = consultaTurnos ?? throw new ArgumentNullException(nameof(consultaTurnos));
+            this.idTerminal = idTerminal;
+            this.marcacionConClave = marcacionConClave ?? throw new ArgumentNullException(nameof(marcacionConClave));
+            this.marcacionFacial = marcacionFacial;
             Text = "AssistPRO Hospital | Mi asistencia";
             StartPosition = FormStartPosition.CenterScreen;
             var area = Screen.FromPoint(Cursor.Position).WorkingArea;
@@ -98,21 +90,18 @@ namespace WindowsForms_Presentacion
             };
             contenido.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             contenido.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
-            contenido.RowStyles.Add(new RowStyle(SizeType.Absolute, marcacionFacial == null && marcacionConClave == null ? 0 : 108));
-            contenido.RowStyles.Add(new RowStyle(SizeType.Absolute, consultaTurnos == null ? 0 : 66));
+            contenido.RowStyles.Add(new RowStyle(SizeType.Absolute, 108));
+            contenido.RowStyles.Add(new RowStyle(SizeType.Absolute, 66));
             contenido.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             contenido.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             contenido.RowStyles.Add(new RowStyle(SizeType.Absolute, 54));
             contenido.Controls.Add(Etiqueta("Mi asistencia", 26, FontStyle.Bold), 0, 0);
-            if (marcacionFacial != null || marcacionConClave != null) contenido.Controls.Add(CrearAccionesMarcacion(), 0, 1);
-            if (consultaTurnos != null)
-            {
-                estadoTurno.Text = "Consultando tu turno…";
-                estadoTurno.AccessibleName = "Turno asignado";
-                estadoTurno.Padding = new Padding(12, 0, 12, 0);
-                TemaAplicacion.DefinirRol(estadoTurno, RolTema.Superficie);
-                contenido.Controls.Add(estadoTurno, 0, 2);
-            }
+            contenido.Controls.Add(CrearAccionesMarcacion(), 0, 1);
+            estadoTurno.Text = "Consultando tu turno…";
+            estadoTurno.AccessibleName = "Turno asignado";
+            estadoTurno.Padding = new Padding(12, 0, 12, 0);
+            TemaAplicacion.DefinirRol(estadoTurno, RolTema.Superficie);
+            contenido.Controls.Add(estadoTurno, 0, 2);
 
             var filtros = new FlowLayoutPanel
             {
@@ -195,7 +184,7 @@ namespace WindowsForms_Presentacion
             salida.Click += async (sender, args) => await MarcarAsync("Salida");
             acciones.Controls.Add(entrada);
             acciones.Controls.Add(salida);
-            if (marcacionFacial != null && marcacionConClave != null)
+            if (marcacionFacial != null)
             {
                 usarCamara.Margin = new Padding(9, 11, 0, 0);
                 usarCamara.Enabled = idTerminal > 0;
@@ -204,8 +193,7 @@ namespace WindowsForms_Presentacion
             panel.Controls.Add(acciones, 0, 0);
             estadoMarcacion.AccessibleName = "Estado de la marcación";
             estadoMarcacion.Text = idTerminal <= 0 ? "Solicita a administración que asigne un terminal activo a este equipo."
-                : marcacionConClave != null ? "Confirma con tu contraseña. Puedes marcar con tu equipo de protección puesto."
-                : "Selecciona una marcación para iniciar la verificación facial.";
+                : "Confirma con tu contraseña. Puedes marcar con tu equipo de protección puesto.";
             TemaAplicacion.DefinirRol(estadoMarcacion, RolTema.TextoSecundario);
             panel.Controls.Add(estadoMarcacion, 0, 1);
             return panel;
@@ -219,36 +207,10 @@ namespace WindowsForms_Presentacion
             try
             {
                 string titulo = "Marcar " + tipo.ToLowerInvariant();
-                RegistroAsistencia registro;
-                if (marcacionFacial != null && (marcacionConClave == null || usarCamara.Checked))
-                {
-                    using (var captura = new FrmCapturaFacial(titulo, registrar: false))
-                    {
-                        if (captura.ShowDialog(this) != DialogResult.OK)
-                        {
-                            usarCamara.Checked = false;
-                            estadoMarcacion.Text = marcacionConClave != null
-                                ? "Puedes volver a marcar con tu contraseña." : "Marcación cancelada.";
-                            return;
-                        }
-                        estadoMarcacion.Text = "Verificando el rostro y guardando la marcación…";
-                        registro = await marcacionFacial.RegistrarAsync(sesion, idTerminal, tipo, captura.Captura);
-                    }
-                }
-                else
-                {
-                    var campo = CampoRegistro.Clave("Contraseña de tu cuenta");
-                    string clave;
-                    using (var dialogo = new EditorRegistro(titulo, "Confirmar", campo))
-                    {
-                        if (dialogo.ShowDialog(this) != DialogResult.OK) return;
-                        clave = campo.ValorTexto;
-                        campo.Entrada.ResetText();
-                    }
-                    estadoMarcacion.Text = "Verificando la contraseña y guardando la marcación…";
-                    registro = await marcacionConClave.RegistrarAsync(sesion, idTerminal, tipo, clave);
-                }
-                if (IsDisposed) return;
+                var registro = marcacionFacial != null && usarCamara.Checked
+                    ? await MarcarConRostroAsync(titulo, tipo)
+                    : await MarcarConClaveAsync(titulo, tipo);
+                if (registro == null || IsDisposed) return;
                 estadoMarcacion.Text = $"{tipo} registrada el {registro.Fecha:dd/MM/yyyy} a las {registro.Hora:HH:mm:ss}.";
                 if (registro.Fecha.Date > hasta.Value.Date && hasta.Value.Date == PlanificacionTurnos.AhoraColombia.Date.AddDays(-1))
                     hasta.Value = registro.Fecha.Date;
@@ -273,6 +235,38 @@ namespace WindowsForms_Presentacion
                     buscar.Enabled = true;
                 }
             }
+        }
+
+        private async Task<RegistroAsistencia> MarcarConRostroAsync(string titulo, string tipo)
+        {
+            CapturaFacial captura;
+            using (var dialogo = new FrmCapturaFacial(titulo, registrar: false))
+            {
+                if (dialogo.ShowDialog(this) != DialogResult.OK)
+                {
+                    estadoMarcacion.Text = "Puedes volver a marcar con tu contraseña.";
+                    return null;
+                }
+                captura = dialogo.Captura;
+            }
+
+            estadoMarcacion.Text = "Verificando el rostro y guardando la marcación…";
+            return await marcacionFacial.RegistrarAsync(sesion, idTerminal, tipo, captura);
+        }
+
+        private async Task<RegistroAsistencia> MarcarConClaveAsync(string titulo, string tipo)
+        {
+            var campo = CampoRegistro.Clave("Contraseña de tu cuenta");
+            string clave;
+            using (var dialogo = new EditorRegistro(titulo, "Confirmar", campo))
+            {
+                if (dialogo.ShowDialog(this) != DialogResult.OK) return null;
+                clave = campo.ValorTexto;
+                campo.Entrada.ResetText();
+            }
+
+            estadoMarcacion.Text = "Verificando la contraseña y guardando la marcación…";
+            return await marcacionConClave.RegistrarAsync(sesion, idTerminal, tipo, clave);
         }
 
         private static Label Etiqueta(string texto, float tamano, FontStyle estilo = FontStyle.Regular)
@@ -349,7 +343,7 @@ namespace WindowsForms_Presentacion
 
         private async Task CargarTurnoAsync()
         {
-            if (consultaTurnos == null || cargandoTurno) return;
+            if (cargandoTurno) return;
             DateTime ahora = PlanificacionTurnos.AhoraColombia;
             cargandoTurno = true;
             estadoTurno.Text = "Consultando tu turno…";

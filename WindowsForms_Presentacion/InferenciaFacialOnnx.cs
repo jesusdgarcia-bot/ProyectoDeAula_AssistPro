@@ -9,7 +9,7 @@ using OpenCvSharp;
 
 namespace WindowsForms_Presentacion
 {
-    internal sealed class InferenciaFacialOnnx : IDisposable
+    public sealed class InferenciaFacialOnnx : IDisposable
     {
         private readonly InferenceSession sesion;
         private readonly string entrada;

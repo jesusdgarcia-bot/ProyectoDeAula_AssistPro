@@ -6,7 +6,7 @@ using System.Data.Entity.ModelConfiguration.Configuration;
 namespace Persistencia.Configuraciones
 {
     /// <summary>Atajos para mapear los tipos de Oracle usados en el diagrama.</summary>
-    internal static class ExtensionesConfiguracion
+    public static class ExtensionesConfiguracion
     {
         public static PrimitivePropertyConfiguration Identidad(this PrimitivePropertyConfiguration p, string columna)
         {

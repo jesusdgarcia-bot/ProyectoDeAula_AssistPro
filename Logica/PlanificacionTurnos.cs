@@ -1,19 +1,10 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
-using System.Text;
-using System.Text.RegularExpressions;
-using System.Threading.Tasks;
 using Entidades;
 
 namespace Logica
 {
-    public interface IConsultaTurnos
-    {
-        Task<List<TurnoProgramado>> ConsultarTurnosAsync(int idEmpleado, DateTime desde, DateTime hasta);
-    }
-
     public sealed class TurnoProgramado
     {
         internal TurnoProgramado(string nombre, DateTime inicio, DateTime fin)
@@ -30,10 +21,7 @@ namespace Logica
 
     public static class PlanificacionTurnos
     {
-        public const string FormatoDias = "Usa días como Lun-Vie, Lun,Mié,Sáb o Todos.";
-        private static readonly Regex Espacios = new Regex(@"\s+");
-        private static readonly Regex SeparadoresRango = new Regex(@"\s+(?:A|AL)\s+|\s*[-–—]\s*");
-        private static readonly Regex SeparadoresDias = new Regex(@"[,;/\s]+");
+        public const string FormatoDias = DiasDelTurno.Formato;
         private static readonly Lazy<TimeZoneInfo> ZonaHorariaColombia = new Lazy<TimeZoneInfo>(
             () => TimeZoneInfo.FindSystemTimeZoneById("SA Pacific Standard Time"));
 
@@ -47,98 +35,62 @@ namespace Logica
 
         public static bool DiasValidos(string texto)
         {
-            return InterpretarDias(texto) != null;
+            return DiasDelTurno.Interpretar(texto) != null;
         }
 
         public static List<TurnoProgramado> EnIntervalo(IEnumerable<EmpleadoHorario> asignaciones, DateTime desde, DateTime hasta)
         {
             if (asignaciones == null) throw new ArgumentNullException(nameof(asignaciones));
-            if (hasta <= desde) throw new ArgumentException("La consulta de turnos requiere un intervalo válido.");
 
-            DateTime primerDia = desde.Date == DateTime.MinValue ? desde.Date : desde.Date.AddDays(-1);
-            DateTime ultimoDia = hasta.AddTicks(-1).Date;
+            var fechas = FechasPosiblesDeInicio(desde, hasta);
             var turnos = new List<TurnoProgramado>();
             foreach (var asignacion in asignaciones)
             {
-                var horario = asignacion?.Horario;
-                if (horario == null) continue;
-                var dias = InterpretarDias(horario.DiasAplicables);
-                if (dias == null) continue;
-
-                var entrada = horario.HoraEntrada.TimeOfDay;
-                var salida = horario.HoraSalida.TimeOfDay;
-                if (entrada == salida) continue;
-                var duracion = salida - entrada;
-                if (duracion < TimeSpan.Zero) duracion += TimeSpan.FromDays(1);
-
-                DateTime comienzo = asignacion.FechaInicio.Date > primerDia ? asignacion.FechaInicio.Date : primerDia;
-                DateTime finVigencia = asignacion.FechaFin?.Date ?? ultimoDia;
-                DateTime limite = finVigencia < ultimoDia ? finVigencia : ultimoDia;
-                for (DateTime dia = comienzo; dia <= limite; dia = dia.AddDays(1))
-                {
-                    // La vigencia y los días aplican al inicio, incluso si la salida ocurre al día siguiente.
-                    DateTime inicioTurno = dia.Add(entrada);
-                    if (dias.Contains(dia.DayOfWeek) && inicioTurno < hasta && DateTime.MaxValue - inicioTurno >= duracion)
-                    {
-                        DateTime finTurno = inicioTurno.Add(duracion);
-                        if (finTurno > desde) turnos.Add(new TurnoProgramado(horario.NombreHorario, inicioTurno, finTurno));
-                    }
-                    if (dia == limite) break;
-                }
+                turnos.AddRange(CalcularTurnos(asignacion, desde, hasta, fechas.PrimerDia, fechas.UltimoDia));
             }
             return turnos.OrderBy(turno => turno.Inicio).ThenBy(turno => turno.Fin).ToList();
         }
 
-        private static HashSet<DayOfWeek> InterpretarDias(string texto)
+        internal static (DateTime PrimerDia, DateTime UltimoDia) FechasPosiblesDeInicio(DateTime desde, DateTime hasta)
         {
-            if (string.IsNullOrWhiteSpace(texto)) return null;
-            var normalizado = new StringBuilder();
-            foreach (char caracter in texto.Trim().ToUpperInvariant().Normalize(NormalizationForm.FormD))
-                if (CharUnicodeInfo.GetUnicodeCategory(caracter) != UnicodeCategory.NonSpacingMark)
-                    normalizado.Append(caracter);
+            if (hasta <= desde) throw new ArgumentException("La consulta de turnos requiere un intervalo válido.");
 
-            string dias = Espacios.Replace(normalizado.ToString(), " ");
-            switch (dias)
-            {
-                case "*":
-                case "TODOS":
-                case "TODOS LOS DIAS":
-                case "DIARIO":
-                case "24/7":
-                    return new HashSet<DayOfWeek>(Enum.GetValues(typeof(DayOfWeek)).Cast<DayOfWeek>());
-                case "FIN DE SEMANA":
-                case "FINES DE SEMANA":
-                    return new HashSet<DayOfWeek> { DayOfWeek.Saturday, DayOfWeek.Sunday };
-            }
-
-            var resultado = new HashSet<DayOfWeek>();
-            string[] partes = SeparadoresDias.Split(SeparadoresRango.Replace(dias, "-"));
-            foreach (string parte in partes)
-            {
-                if (parte.Length == 0 || parte == "Y") continue;
-                string[] extremos = parte.Split('-');
-                if (extremos.Length > 2 || !BuscarDia(extremos[0], out var inicio) ||
-                    !BuscarDia(extremos[extremos.Length - 1], out var fin)) return null;
-
-                for (var dia = inicio; dia != fin; dia = (DayOfWeek)(((int)dia + 1) % 7))
-                    resultado.Add(dia);
-                resultado.Add(fin);
-            }
-            return resultado.Count > 0 ? resultado : null;
+            // Una guardia puede comenzar la víspera. El instante hasta queda fuera de la consulta.
+            DateTime primerDia = desde.Date == DateTime.MinValue ? desde.Date : desde.Date.AddDays(-1);
+            return (primerDia, hasta.AddTicks(-1).Date);
         }
 
-        private static bool BuscarDia(string texto, out DayOfWeek dia)
+        private static IEnumerable<TurnoProgramado> CalcularTurnos(EmpleadoHorario asignacion, DateTime desde,
+            DateTime hasta, DateTime primerDia, DateTime ultimoDia)
         {
-            switch (texto.TrimEnd('.'))
+            var horario = asignacion?.Horario;
+            if (horario == null) yield break;
+
+            var dias = DiasDelTurno.Interpretar(horario.DiasAplicables);
+            if (dias == null) yield break;
+
+            TimeSpan entrada = horario.HoraEntrada.TimeOfDay;
+            TimeSpan duracion = horario.HoraSalida.TimeOfDay - entrada;
+            if (duracion == TimeSpan.Zero) yield break;
+            if (duracion < TimeSpan.Zero) duracion += TimeSpan.FromDays(1);
+
+            DateTime inicioVigencia = asignacion.FechaInicio.Date;
+            DateTime finVigencia = asignacion.FechaFin?.Date ?? ultimoDia;
+            DateTime comienzo = inicioVigencia > primerDia ? inicioVigencia : primerDia;
+            DateTime limite = finVigencia < ultimoDia ? finVigencia : ultimoDia;
+
+            // La vigencia y el día de la semana corresponden a la entrada del turno.
+            for (DateTime dia = comienzo; dia <= limite; dia = dia.AddDays(1))
             {
-                case "L": case "LU": case "LUN": case "LUNES": dia = DayOfWeek.Monday; return true;
-                case "M": case "MA": case "MAR": case "MARTES": dia = DayOfWeek.Tuesday; return true;
-                case "X": case "MI": case "MIE": case "MIER": case "MIERCOLES": dia = DayOfWeek.Wednesday; return true;
-                case "J": case "JU": case "JUE": case "JUEVES": dia = DayOfWeek.Thursday; return true;
-                case "V": case "VI": case "VIE": case "VIERNES": dia = DayOfWeek.Friday; return true;
-                case "S": case "SA": case "SAB": case "SABADO": dia = DayOfWeek.Saturday; return true;
-                case "D": case "DO": case "DOM": case "DOMINGO": dia = DayOfWeek.Sunday; return true;
-                default: dia = default; return false;
+                DateTime inicioTurno = dia.Add(entrada);
+                if (dias.Contains(dia.DayOfWeek) && inicioTurno < hasta && DateTime.MaxValue - inicioTurno >= duracion)
+                {
+                    DateTime finTurno = inicioTurno.Add(duracion);
+                    if (finTurno > desde)
+                        yield return new TurnoProgramado(horario.NombreHorario, inicioTurno, finTurno);
+                }
+
+                if (dia == limite) break;
             }
         }
     }

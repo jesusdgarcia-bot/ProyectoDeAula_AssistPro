@@ -3,7 +3,7 @@ using Entidades;
 
 namespace Persistencia.Configuraciones
 {
-    internal class NovedadConfiguracion : EntityTypeConfiguration<Novedad>
+    public class NovedadConfiguracion : EntityTypeConfiguration<Novedad>
     {
         public NovedadConfiguracion()
         {

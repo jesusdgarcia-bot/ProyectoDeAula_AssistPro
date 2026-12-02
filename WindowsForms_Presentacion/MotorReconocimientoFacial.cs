@@ -6,7 +6,7 @@ using OpenCvSharp.Dnn;
 
 namespace WindowsForms_Presentacion
 {
-    internal sealed class ResultadoFacial
+    public sealed class ResultadoFacial
     {
         public float[] Caracteristicas { get; set; }
         public string Indicacion { get; set; }
@@ -16,7 +16,7 @@ namespace WindowsForms_Presentacion
     }
 
     /// <summary>Detección YuNet con OpenCV y extracción SFace con ONNX Runtime.</summary>
-    internal sealed class MotorReconocimientoFacial : IDisposable
+    public sealed class MotorReconocimientoFacial : IDisposable
     {
         private const int TamanoDetector = 640;
         private const int TamanoSFace = 112;
