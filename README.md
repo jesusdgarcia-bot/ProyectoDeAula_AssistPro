@@ -5,7 +5,7 @@ Control de asistencia laboral del personal hospitalario. .NET Framework 4.8 (Win
 
 ## Iniciar la aplicación
 
-Configura la conexión Oracle como se indica en **Base de datos**. Abre la solución en Visual Studio y ejecuta `WindowsForms_Presentacion` como proyecto de inicio en Windows x64.
+Configura la conexión e instala las funciones de Oracle como se indica en **Base de datos**. Abre la solución en Visual Studio y ejecuta `WindowsForms_Presentacion` como proyecto de inicio en Windows x64.
 
 Inicia sesión con una cuenta activa y elige el perfil correspondiente. En **Mi asistencia** el personal puede marcar, consultar sus registros y ver su turno en curso o el siguiente programado. Las cuentas con rol `Administrador` o `Admin` abren el panel de administración.
 
@@ -59,7 +59,7 @@ Con una cuenta de empleado puedes demostrar el acceso, la entrada y la salida co
 1. [`Program.cs`](WindowsForms_Presentacion/Program.cs) conecta las pantallas con los servicios y los repositorios. Primero abre `FrmAcceso` y, al iniciar sesión, decide qué ventana corresponde al rol.
 2. En [`FrmPrincipal.cs`](WindowsForms_Presentacion/FrmPrincipal.cs), el botón **Marcar entrada** llama a `MarcarAsync`. El formulario obtiene la contraseña y muestra el resultado.
 3. [`ServicioMarcacionConClave.cs`](Logica/ServicioMarcacionConClave.cs) valida la solicitud, autentica las credenciales y comprueba con `SesionUsuario.EsLaMismaCuenta` que se verificó la cuenta abierta.
-4. [`RepositorioMarcacion.cs`](Persistencia/RepositorioMarcacion.cs) guarda el registro dentro de una transacción. Oracle aporta la hora y el repositorio reutiliza una marcación reciente si detecta un reintento del mismo tipo en el mismo terminal.
+4. [`RepositorioMarcacion.cs`](Persistencia/RepositorioMarcacion.cs) llama a dos funciones de Oracle para validar la cuenta y el terminal, y obtener la hora de Colombia. El guardado ocurre en la misma transacción. Si la última marcación corresponde a un reintento del mismo tipo en el mismo terminal, devuelve ese registro.
 
 ### Ejemplos de SOLID y GRASP en el código
 
@@ -94,7 +94,7 @@ Conectado a `XEPDB1` como `SYSTEM` en SQL Developer:
 ```sql
 CREATE USER ASISTENCIA IDENTIFIED BY "TuPassword"
   DEFAULT TABLESPACE USERS QUOTA UNLIMITED ON USERS;
-GRANT CREATE SESSION, CREATE TABLE, CREATE SEQUENCE, CREATE VIEW TO ASISTENCIA;
+GRANT CREATE SESSION, CREATE TABLE, CREATE SEQUENCE, CREATE VIEW, CREATE PROCEDURE TO ASISTENCIA;
 ```
 
 ### 2. Cadena de conexión
@@ -132,6 +132,32 @@ Update-Database -ProjectName Persistencia -StartUpProjectName WindowsForms_Prese
 
 Para volver atrás: `Update-Database -TargetMigration:<NombreMigracionAnterior> ...` (o `-TargetMigration:0` para quitar todo).
 **Hacer commit de los archivos de `Migrations/`.**
+
+### 4. Instalar las funciones de Oracle
+
+Para un esquema existente, concede `CREATE PROCEDURE` al usuario `ASISTENCIA` desde una cuenta administradora si el usuario aún carece del permiso. [Privilegio requerido por Oracle](https://docs.oracle.com/en/database/oracle/oracle-database/19/lnpls/CREATE-FUNCTION-statement.html)
+
+Una vez creadas las tablas, conecta SQL Developer como `ASISTENCIA` en el mismo servicio que usa la aplicación. Abre cada archivo y ejecútalo con **F5**.
+
+| Archivo | Funciones | Para qué se usan |
+| --- | --- | --- |
+| [`Fn_Marcacion.sql`](Scripts/Fn_Marcacion.sql) | `FN_AUTORIZAR_MARCACION`, `FN_HORA_COLOMBIA` | Validar y bloquear la cuenta, el empleado y el terminal mientras se guarda la marcación. Obtener la hora del servidor en Colombia. |
+| [`Fn_Dashboard.sql`](Scripts/Fn_Dashboard.sql) | `FN_MARCACIONES_POR_DIA`, `FN_MARCACIONES_POR_UNIDAD`, `FN_NOVEDADES_POR_ESTADO` | Leer los totales del panel para el período seleccionado. |
+
+Comprueba que la siguiente consulta devuelva cinco filas con estado `VALID`.
+
+```sql
+SELECT OBJECT_NAME, STATUS
+FROM USER_OBJECTS
+WHERE OBJECT_TYPE = 'FUNCTION'
+  AND OBJECT_NAME IN (
+    'FN_AUTORIZAR_MARCACION', 'FN_HORA_COLOMBIA',
+    'FN_MARCACIONES_POR_DIA', 'FN_MARCACIONES_POR_UNIDAD', 'FN_NOVEDADES_POR_ESTADO'
+  )
+ORDER BY OBJECT_NAME;
+```
+
+`LlamadaOracle` prepara los comandos con parámetros tipados sobre la conexión del repositorio. La aplicación mantiene el control de la transacción. Entity Framework sigue a cargo de las operaciones de lectura y escritura que ya están expresadas con LINQ y las entidades.
 
 ### Notas del modelo
 

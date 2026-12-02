@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Entidades;
 using Logica;
 using Oracle.ManagedDataAccess.Client;
+using Oracle.ManagedDataAccess.Types;
 
 namespace Persistencia
 {
@@ -31,9 +32,7 @@ namespace Persistencia
                 using (var transaccion = contexto.Database.BeginTransaction())
                 {
                     await ValidarYBloquearAccesoAsync(contexto, identidad, idDispositivo).ConfigureAwait(false);
-                    DateTime ahora = await contexto.Database.SqlQuery<DateTime>(
-                        "SELECT CAST(SYSTIMESTAMP AT TIME ZONE 'America/Bogota' AS DATE) FROM DUAL")
-                        .SingleAsync().ConfigureAwait(false);
+                    DateTime ahora = await ObtenerHoraColombiaAsync(contexto).ConfigureAwait(false);
                     var registro = await ObtenerOGuardarAsync(contexto, identidad.IdEmpleado, idDispositivo,
                         tipoMarcacion, metodoVerificacion, ahora).ConfigureAwait(false);
                     transaccion.Commit();
@@ -45,24 +44,28 @@ namespace Persistencia
         private async Task ValidarYBloquearAccesoAsync(AssistProContext contexto, SesionUsuario identidad, int idDispositivo)
         {
             // Mantiene vigentes la cuenta, el empleado y el dispositivo hasta guardar la marcación.
-            var autorizacion = await contexto.Database.SqlQuery<decimal>(@"
-                SELECT u.ID_USUARIO
-                  FROM ASISTENCIA.USUARIO u
-                  JOIN ASISTENCIA.EMPLEADO e ON e.ID_EMPLEADO = u.ID_EMPLEADO
-                  JOIN ASISTENCIA.DISPOSITIVO_BIOMETRICO d ON d.ID_DISPOSITIVO = :dispositivo
-                 WHERE u.ID_USUARIO = :usuario AND e.ID_EMPLEADO = :empleado AND u.ID_ROL = :rol
-                   AND u.ESTADO = :estadoUsuario AND e.ESTADO = :estadoEmpleado AND d.ESTADO = :estadoDispositivo
-                 FOR UPDATE OF u.ESTADO, e.ESTADO, d.ESTADO",
-                new OracleParameter("dispositivo", OracleDbType.Int32) { Value = idDispositivo },
-                new OracleParameter("usuario", OracleDbType.Int32) { Value = identidad.IdUsuario },
-                new OracleParameter("empleado", OracleDbType.Int32) { Value = identidad.IdEmpleado },
-                new OracleParameter("rol", OracleDbType.Int32) { Value = identidad.IdRol },
-                new OracleParameter("estadoUsuario", OracleDbType.Varchar2) { Value = estadoActivo },
-                new OracleParameter("estadoEmpleado", OracleDbType.Varchar2) { Value = estadoActivo },
-                new OracleParameter("estadoDispositivo", OracleDbType.Varchar2) { Value = estadoActivo }
-            ).ToListAsync().ConfigureAwait(false);
-            if (autorizacion.Count != 1)
-                throw new UnauthorizedAccessException("Comprueba que la cuenta, el empleado y el dispositivo asignado estén activos.");
+            using (var comando = LlamadaOracle.Crear(contexto, "FN_AUTORIZAR_MARCACION", OracleDbType.Decimal))
+            {
+                comando.Parameters.Add("p_usuario", OracleDbType.Int32).Value = identidad.IdUsuario;
+                comando.Parameters.Add("p_empleado", OracleDbType.Int32).Value = identidad.IdEmpleado;
+                comando.Parameters.Add("p_rol", OracleDbType.Int32).Value = identidad.IdRol;
+                comando.Parameters.Add("p_dispositivo", OracleDbType.Int32).Value = idDispositivo;
+                comando.Parameters.Add("p_estado", OracleDbType.Varchar2).Value = estadoActivo;
+
+                await comando.ExecuteNonQueryAsync().ConfigureAwait(false);
+                var autorizado = (OracleDecimal)comando.Parameters["retorno"].Value;
+                if (autorizado.IsNull || autorizado.Value != 1m)
+                    throw new UnauthorizedAccessException("Comprueba que la cuenta, el empleado y el dispositivo asignado estén activos.");
+            }
+        }
+
+        private static async Task<DateTime> ObtenerHoraColombiaAsync(AssistProContext contexto)
+        {
+            using (var comando = LlamadaOracle.Crear(contexto, "FN_HORA_COLOMBIA", OracleDbType.Date))
+            {
+                await comando.ExecuteNonQueryAsync().ConfigureAwait(false);
+                return ((OracleDate)comando.Parameters["retorno"].Value).Value;
+            }
         }
 
         private static async Task<RegistroAsistencia> ObtenerOGuardarAsync(AssistProContext contexto, int idEmpleado,

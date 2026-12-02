@@ -54,6 +54,7 @@
     <Compile Include="ConsultaAsignacionesTurno.cs" />
     <Compile Include="ConsultaAsistencia.cs" />
     <Compile Include="ConsultaDashboard.cs" />
+    <Compile Include="LlamadaOracle.cs" />
     <Compile Include="RepositorioFacial.cs" />
     <Compile Include="RepositorioMarcacion.cs" />
     <Compile Include="RepositorioUsuarios.cs" />

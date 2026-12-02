@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Data;
+using System.Data.Common;
 using System.Data.Entity;
 using System.Linq;
 using System.Threading.Tasks;
@@ -61,49 +62,59 @@ namespace Persistencia
         private static Task<List<MarcacionesDiaDashboard>> ConsultarMarcacionesPorDiaAsync(AssistProContext contexto,
             DateTime inicio, DateTime fin)
         {
-            return contexto.Database.SqlQuery<MarcacionesDiaDashboard>($@"
-                SELECT TRUNC(FECHA) AS ""Dia"", COUNT(*) AS ""Total"",
-                       COUNT(CASE WHEN UPPER(TRIM(TIPO_MARCACION)) = 'ENTRADA' THEN 1 END) AS ""Entradas"",
-                       COUNT(CASE WHEN UPPER(TRIM(TIPO_MARCACION)) = 'SALIDA' THEN 1 END) AS ""Salidas""
-                FROM {AssistProContext.Esquema}.REGISTRO_ASISTENCIA
-                WHERE FECHA >= :inicio AND FECHA < :fin
-                GROUP BY TRUNC(FECHA)
-                ORDER BY TRUNC(FECHA)", ParametroFecha("inicio", inicio), ParametroFecha("fin", fin))
-                .ToListAsync();
+            return ConsultarReporteAsync(contexto, "FN_MARCACIONES_POR_DIA", inicio, fin, lector => new MarcacionesDiaDashboard
+            {
+                Dia = lector.GetDateTime(lector.GetOrdinal("Dia")),
+                Total = lector.GetInt32(lector.GetOrdinal("Total")),
+                Entradas = lector.GetInt32(lector.GetOrdinal("Entradas")),
+                Salidas = lector.GetInt32(lector.GetOrdinal("Salidas"))
+            });
         }
 
         private static Task<List<MarcacionesDepartamentoDashboard>> ConsultarMarcacionesPorDepartamentoAsync(
             AssistProContext contexto, DateTime inicio, DateTime fin)
         {
-            return contexto.Database.SqlQuery<MarcacionesDepartamentoDashboard>($@"
-                SELECT s.NOMBRE_SEDE AS ""Sede"", d.NOMBRE_DEPARTAMENTO AS ""Departamento"",
-                       COUNT(DISTINCT r.ID_EMPLEADO) AS ""EmpleadosConMarcaciones"",
-                       COUNT(*) AS ""TotalMarcaciones""
-                FROM {AssistProContext.Esquema}.REGISTRO_ASISTENCIA r
-                JOIN {AssistProContext.Esquema}.EMPLEADO e ON e.ID_EMPLEADO = r.ID_EMPLEADO
-                JOIN {AssistProContext.Esquema}.DEPARTAMENTO d ON d.ID_DEPARTAMENTO = e.ID_DEPARTAMENTO
-                JOIN {AssistProContext.Esquema}.SEDE s ON s.ID_SEDE = d.ID_SEDE
-                WHERE r.FECHA >= :inicio AND r.FECHA < :fin
-                GROUP BY s.ID_SEDE, s.NOMBRE_SEDE, d.ID_DEPARTAMENTO, d.NOMBRE_DEPARTAMENTO
-                ORDER BY COUNT(*) DESC, s.NOMBRE_SEDE, d.NOMBRE_DEPARTAMENTO, d.ID_DEPARTAMENTO",
-                ParametroFecha("inicio", inicio), ParametroFecha("fin", fin)).ToListAsync();
+            return ConsultarReporteAsync(contexto, "FN_MARCACIONES_POR_UNIDAD", inicio, fin,
+                lector => new MarcacionesDepartamentoDashboard
+                {
+                    Sede = LeerTextoOpcional(lector, "Sede"),
+                    Departamento = LeerTextoOpcional(lector, "Departamento"),
+                    EmpleadosConMarcaciones = lector.GetInt32(lector.GetOrdinal("EmpleadosConMarcaciones")),
+                    TotalMarcaciones = lector.GetInt32(lector.GetOrdinal("TotalMarcaciones"))
+                });
         }
 
         private static Task<List<NovedadesEstadoDashboard>> ConsultarNovedadesPorEstadoAsync(AssistProContext contexto,
             DateTime inicio, DateTime fin)
         {
-            return contexto.Database.SqlQuery<NovedadesEstadoDashboard>($@"
-                SELECT ESTADO_APROBACION AS ""Estado"", COUNT(*) AS ""Total""
-                FROM {AssistProContext.Esquema}.NOVEDAD
-                WHERE FECHA_INICIO < :fin AND (FECHA_FIN IS NULL OR FECHA_FIN >= :inicio)
-                GROUP BY ESTADO_APROBACION
-                ORDER BY COUNT(*) DESC, ESTADO_APROBACION",
-                ParametroFecha("fin", fin), ParametroFecha("inicio", inicio)).ToListAsync();
+            return ConsultarReporteAsync(contexto, "FN_NOVEDADES_POR_ESTADO", inicio, fin, lector => new NovedadesEstadoDashboard
+            {
+                Estado = LeerTextoOpcional(lector, "Estado"),
+                Total = lector.GetInt32(lector.GetOrdinal("Total"))
+            });
         }
 
-        private static OracleParameter ParametroFecha(string nombre, DateTime valor)
+        private static async Task<List<T>> ConsultarReporteAsync<T>(AssistProContext contexto, string funcion,
+            DateTime inicio, DateTime fin, Func<DbDataReader, T> leerFila)
         {
-            return new OracleParameter(nombre, OracleDbType.Date) { Value = valor };
+            var filas = new List<T>();
+            using (var comando = LlamadaOracle.Crear(contexto, funcion, OracleDbType.RefCursor))
+            {
+                comando.Parameters.Add("p_inicio", OracleDbType.Date).Value = inicio;
+                comando.Parameters.Add("p_fin", OracleDbType.Date).Value = fin;
+                using (var lector = await comando.ExecuteReaderAsync().ConfigureAwait(false))
+                {
+                    while (await lector.ReadAsync().ConfigureAwait(false))
+                        filas.Add(leerFila(lector));
+                }
+            }
+            return filas;
+        }
+
+        private static string LeerTextoOpcional(DbDataReader lector, string columna)
+        {
+            int indice = lector.GetOrdinal(columna);
+            return lector.IsDBNull(indice) ? null : lector.GetString(indice);
         }
     }
 }
